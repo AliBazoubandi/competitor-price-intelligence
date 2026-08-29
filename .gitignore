@@ -1,0 +1,16 @@
+# Environment credentials (DO NOT COMMIT .env)
+.env
+
+# Dependencies & Composer
+/vendor/
+
+# Logs & Temporary Cache
+*.log
+/data/*.log
+
+# IDE & OS Metadata
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
