@@ -430,55 +430,75 @@ body {
 }
 
 .card-icon {
-  width: 56px;
-  height: 56px;
+  width: 60px;
+  height: 60px;
   border-radius: var(--radius-md);
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 1.85rem;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid var(--color-border);
+  background: #FFFFFF;
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
   overflow: hidden;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
   transition: all var(--transition-fast);
 }
 
 .card-icon.card-logo-icon {
-  background: rgba(0, 20, 24, 0.65);
+  background: #FFFFFF;
   padding: 8px;
+  border: 1.5px solid #FFFFFF;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+
+.home-feature-card:hover .card-icon {
+  transform: scale(1.06);
+  box-shadow: 0 6px 22px rgba(255, 255, 255, 0.25);
 }
 
 .card-logo-img {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.45));
+  filter: none;
   transition: transform var(--transition-fast);
 }
 
 .home-feature-card:hover .card-logo-img {
-  transform: scale(1.12);
+  transform: scale(1.08);
 }
 
 .header-inline-logo {
-  width: 34px;
-  height: 34px;
+  width: 38px;
+  height: 38px;
   object-fit: contain;
   vertical-align: middle;
-  margin-left: 0.6rem;
+  margin-left: 0.65rem;
   display: inline-block;
-  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.35));
-  border-radius: var(--radius-xs);
+  background: #FFFFFF;
+  padding: 5px;
+  border-radius: var(--radius-sm);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
 }
 
 .platform-col-logo {
-  width: 26px;
-  height: 26px;
+  width: 30px;
+  height: 30px;
   object-fit: contain;
   vertical-align: middle;
-  margin-left: 0.5rem;
+  margin-left: 0.55rem;
   display: inline-block;
+  background: #FFFFFF;
+  padding: 4px;
   border-radius: var(--radius-xs);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+}
+
+.state-empty .icon img {
+  background: #FFFFFF;
+  padding: 8px;
+  border-radius: var(--radius-md);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
 }
 
 .card-badge {
