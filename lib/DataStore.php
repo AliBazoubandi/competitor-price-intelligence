@@ -36,9 +36,9 @@ class DataStore
     }
 
     /**
-     * Ensure seed products exist in local MySQL or JSON cache
+     * Ensure ERP products are synced to local database if table is empty
      */
-    public function ensureSeedData(): void
+    public function ensureDataSync(): void
     {
         if ($this->isHealthy()) {
             $res = $this->conn->query("SELECT COUNT(*) as cnt FROM product_mapping");
@@ -94,39 +94,10 @@ class DataStore
     public function getProducts(string $search = '', int $limit = 0): array
     {
         if (!$this->isHealthy()) {
-            // Load seed products merged with local mappings cache
-            $seeds = ErpConnector::getSeedProducts();
-            $cache = $this->loadLocalCache();
-
-            foreach ($seeds as &$p) {
-                $code = $p['my_product_code'];
-                if (isset($cache[$code])) {
-                    if (isset($cache[$code]['snap_product_code'])) {
-                        $p['snap_product_code'] = $cache[$code]['snap_product_code'];
-                    }
-                    if (isset($cache[$code]['okala_product_code'])) {
-                        $p['okala_product_code'] = $cache[$code]['okala_product_code'];
-                    }
-                }
-            }
-            unset($p);
-
-            $search = trim($search);
-            if ($search !== '') {
-                $seeds = array_filter($seeds, function ($p) use ($search) {
-                    return str_contains($p['product_name'], $search) || 
-                           str_contains($p['my_product_code'], $search) ||
-                           str_contains($p['brand_name'] ?? '', $search) ||
-                           str_contains($p['barcode'] ?? '', $search);
-                });
-            }
-            if ($limit > 0) {
-                return array_values(array_slice($seeds, 0, $limit));
-            }
-            return array_values($seeds);
+            return [];
         }
 
-        $this->ensureSeedData();
+        $this->ensureDataSync();
 
         $search = trim($search);
         if ($search !== '') {
@@ -226,7 +197,7 @@ class DataStore
             ];
         }
 
-        $this->ensureSeedData();
+        $this->ensureDataSync();
         $search = trim($search);
 
         // 1. Get Total Count

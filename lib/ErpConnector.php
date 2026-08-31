@@ -513,9 +513,9 @@ SQL;
         $pass = env('ERP_DB_PASS', '');
         $dbName = env('ERP_DB_NAME', '');
 
-        // If credentials are empty or default placeholder, return seed data
+        // If credentials are empty or default placeholder, return empty list
         if (empty($dbName) || $dbName === 'YourErpDatabase') {
-            return self::getSeedProducts();
+            return [];
         }
 
         $results = [];
@@ -573,11 +573,6 @@ SQL;
             }
         }
 
-        // Fallback to seed products if query returned nothing or connection failed
-        if (empty($results)) {
-            return self::getSeedProducts();
-        }
-
         return $results;
     }
 
@@ -597,152 +592,6 @@ SQL;
             'barcode'         => (string) ($row['BarCode'] ?? $row['بارکد 123 پیش فرض'] ?? ''),
             'brand_name'      => (string) ($row['BrandName'] ?? $row['نام برند'] ?? ''),
             'category_name'   => (string) ($row['GoodsGroupPath'] ?? $row['گروه کالایی'] ?? 'عمومی'),
-        ];
-    }
-
-    /**
-     * Seed products dataset representing realistic Iranian FMCG items
-     *
-     * @return array<int, array<string, mixed>>
-     */
-    public static function getSeedProducts(): array
-    {
-        return [
-            [
-                'my_product_code' => 'P1001',
-                'product_name'    => 'روغن مایع سرخ کردنی بهار 810 گرم',
-                'company_price'   => 625000,
-                'consumer_price'  => 690000,
-                'barcode'         => '6260123456781',
-                'brand_name'      => 'بهار',
-                'category_name'   => 'روغن و چربی های خوراکی',
-            ],
-            [
-                'my_product_code' => 'P1002',
-                'product_name'    => 'روغن آفتابگردان حاوی ویتامین دی بهار 1350 گرم',
-                'company_price'   => 980000,
-                'consumer_price'  => 1150000,
-                'barcode'         => '6260123456782',
-                'brand_name'      => 'بهار',
-                'category_name'   => 'روغن و چربی های خوراکی',
-            ],
-            [
-                'my_product_code' => 'P1003',
-                'product_name'    => 'شیر کم چرب کاله 1 لیتر بطری',
-                'company_price'   => 295000,
-                'consumer_price'  => 340000,
-                'barcode'         => '6260123456783',
-                'brand_name'      => 'کاله',
-                'category_name'   => 'لبنیات',
-            ],
-            [
-                'my_product_code' => 'P1004',
-                'product_name'    => 'شیر پرچرب کاله 1 لیتر بطری',
-                'company_price'   => 315000,
-                'consumer_price'  => 360000,
-                'barcode'         => '6260123456784',
-                'brand_name'      => 'کاله',
-                'category_name'   => 'لبنیات',
-            ],
-            [
-                'my_product_code' => 'P1005',
-                'product_name'    => 'ماست همزده سون کاله 900 گرم',
-                'company_price'   => 580000,
-                'consumer_price'  => 670000,
-                'barcode'         => '6260123456785',
-                'brand_name'      => 'کاله',
-                'category_name'   => 'لبنیات',
-            ],
-            [
-                'my_product_code' => 'P1006',
-                'product_name'    => 'رب گوجه فرنگی روژین 800 گرم قوطی کلیددار',
-                'company_price'   => 590000,
-                'consumer_price'  => 690000,
-                'barcode'         => '6260123456786',
-                'brand_name'      => 'روژین',
-                'category_name'   => 'کنسرو و غذای آماده',
-            ],
-            [
-                'my_product_code' => 'P1007',
-                'product_name'    => 'مایع ظرفشویی پریل با رایحه لیمو 1000 گرم',
-                'company_price'   => 410000,
-                'consumer_price'  => 480000,
-                'barcode'         => '6260123456787',
-                'brand_name'      => 'پریل',
-                'category_name'   => 'شوینده ظروف',
-            ],
-            [
-                'my_product_code' => 'P1008',
-                'product_name'    => 'مایع دستشویی کرمی اکتیو مدل بادام 450 گرم',
-                'company_price'   => 280000,
-                'consumer_price'  => 330000,
-                'barcode'         => '6260123456788',
-                'brand_name'      => 'اکتیو',
-                'category_name'   => 'بهداشت شخصی',
-            ],
-            [
-                'my_product_code' => 'P1009',
-                'product_name'    => 'تن ماهی در روغن گیاهی شیلتون 180 گرم',
-                'company_price'   => 840000,
-                'consumer_price'  => 980000,
-                'barcode'         => '6260123456789',
-                'brand_name'      => 'شیلتون',
-                'category_name'   => 'کنسرو و غذای آماده',
-            ],
-            [
-                'my_product_code' => 'P1010',
-                'product_name'    => 'چای سیاه سیلان شکسته باروتی گلستان 500 گرم',
-                'company_price'   => 1850000,
-                'consumer_price'  => 2190000,
-                'barcode'         => '6260123456790',
-                'brand_name'      => 'گلستان',
-                'category_name'   => 'نوشیدنی های گرم',
-            ],
-            [
-                'my_product_code' => 'P1011',
-                'product_name'    => 'پنیر سفید ایرانی پگاه 400 گرم',
-                'company_price'   => 380000,
-                'consumer_price'  => 440000,
-                'barcode'         => '6260123456791',
-                'brand_name'      => 'پگاه',
-                'category_name'   => 'لبنیات',
-            ],
-            [
-                'my_product_code' => 'P1012',
-                'product_name'    => 'پودر لباسشویی دستی پرسیل 500 گرم',
-                'company_price'   => 195000,
-                'consumer_price'  => 230000,
-                'barcode'         => '6260123456792',
-                'brand_name'      => 'پرسیل',
-                'category_name'   => 'شوینده لباس',
-            ],
-            [
-                'my_product_code' => 'P1013',
-                'product_name'    => 'دستمال توالت 4 لایه پاپیا بسته 4 عددی',
-                'company_price'   => 590000,
-                'consumer_price'  => 690000,
-                'barcode'         => '6260123456793',
-                'brand_name'      => 'پاپیا',
-                'category_name'   => 'سلولزی و بهداشتی',
-            ],
-            [
-                'my_product_code' => 'P1014',
-                'product_name'    => 'نوشابه کولا قوطی کوکاکولا 330 میلی لیتر',
-                'company_price'   => 160000,
-                'consumer_price'  => 190000,
-                'barcode'         => '6260123456794',
-                'brand_name'      => 'کوکاکولا',
-                'category_name'   => 'نوشیدنی های سرد',
-            ],
-            [
-                'my_product_code' => 'P1015',
-                'product_name'    => 'ماکارونی رشته ای 1.2 زر ماکارون 700 گرم',
-                'company_price'   => 240000,
-                'consumer_price'  => 280000,
-                'barcode'         => '6260123456795',
-                'brand_name'      => 'زر ماکارون',
-                'category_name'   => 'پاستا و ماکارونی',
-            ]
         ];
     }
 

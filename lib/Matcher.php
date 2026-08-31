@@ -118,10 +118,7 @@ class Matcher
             $cleaned = preg_replace('/\b' . preg_quote($noise, '/') . '\b/ui', ' ', $cleaned);
         }
 
-        // 6. Strip pack noise like "12 عددی", "24 عددی" for clean single product title comparison
-        $cleaned = preg_replace('/\b\d+\s*(?:عددی|تایی)\b/u', ' ', $cleaned);
-
-        // 7. Remove symbols and compress spaces
+        // 6. Remove symbols and compress spaces
         $cleaned = preg_replace('/[^\p{L}\p{N}\.]+/u', ' ', (string) $cleaned);
         return trim((string) preg_replace('/\s+/u', ' ', (string) $cleaned));
     }
@@ -136,11 +133,14 @@ class Matcher
     public static function generateSearchQuery(string $rawName, ?string $brand = null): string
     {
         $cleaned = self::cleanProductName($rawName);
+        // Strip wholesale pack descriptors like "12 عددی", "24 عددی" for single consumer search
+        $cleaned = preg_replace('/\b\d+\s*(?:عددی|تایی)\b/u', ' ', $cleaned);
+        $cleaned = trim((string) preg_replace('/\s+/u', ' ', (string) $cleaned));
+
         $detectedBrand = self::extractBrand($rawName, $brand);
 
         // If brand is detected and not already at start of query, prioritize it
         if ($detectedBrand !== null && !str_starts_with($cleaned, $detectedBrand)) {
-            // Keep brand and core terms
             return "{$detectedBrand} {$cleaned}";
         }
 
