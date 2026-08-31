@@ -101,7 +101,9 @@
                 <div class="home-feature-card card-comparison" data-navigate="comparison">
                     <div>
                         <div class="card-header-flex">
-                            <div class="card-icon">⚖️</div>
+                            <div class="card-icon card-logo-icon">
+                                <img src="assests/price-comparison.png" alt="Price Comparison" class="card-logo-img">
+                            </div>
                             <span class="card-badge badge-amber">مقایسه همزمان</span>
                         </div>
                         <h3 class="card-title">جستجو و مقایسه در رقبا</h3>
@@ -117,7 +119,9 @@
                 <div class="home-feature-card card-matcher" data-navigate="matcher">
                     <div>
                         <div class="card-header-flex">
-                            <div class="card-icon">🎯</div>
+                            <div class="card-icon card-logo-icon">
+                                <img src="assests/product matching.png" alt="Product Matching" class="card-logo-img">
+                            </div>
                             <span class="card-badge badge-purple">فاز ۲ (هوشمند)</span>
                         </div>
                         <h3 class="card-title">موتور تطبیق هوشمند</h3>
@@ -133,7 +137,9 @@
                 <div class="home-feature-card card-analytics" data-navigate="analytics">
                     <div>
                         <div class="card-header-flex">
-                            <div class="card-icon">📊</div>
+                            <div class="card-icon card-logo-icon">
+                                <img src="assests/price history.png" alt="Price History" class="card-logo-img">
+                            </div>
                             <span class="card-badge badge-pink">فاز ۳ (تحلیل)</span>
                         </div>
                         <h3 class="card-title">تاریخچه و تحلیل قیمت</h3>
@@ -324,7 +330,7 @@
                         <span>→</span> بازگشت به صفحه اصلی
                     </button>
                     <div>
-                        <h2 class="page-title">⚖️ جستجو و مقایسه همزمان کالا در رقبا</h2>
+                        <h2 class="page-title"><img src="assests/price-comparison.png" alt="Price Comparison" class="header-inline-logo"> جستجو و مقایسه همزمان کالا در رقبا</h2>
                         <p class="page-subtitle">مقایسه دو به دو قیمت فروش شرکت با قیمت‌های زنده اسنپ اکسپرس و اکالا</p>
                     </div>
                 </div>
@@ -450,7 +456,7 @@
                         <span>→</span> بازگشت به صفحه اصلی
                     </button>
                     <div>
-                        <h2 class="page-title">🎯 موتور تطبیق هوشمند کالاها (فاز ۲)</h2>
+                        <h2 class="page-title"><img src="assests/product matching.png" alt="Product Matching" class="header-inline-logo"> موتور تطبیق هوشمند کالاها (فاز ۲)</h2>
                         <p class="page-subtitle">محاسبه خودکار درصد تطبیق، اعمال فرمول وزنی (۶۰٪ متن + ۲۵٪ برند + ۱۰٪ حجم + ۵٪ بسته) و انتساب دائمی کدهای رقبا</p>
                     </div>
                 </div>
