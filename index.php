@@ -688,6 +688,13 @@
                 </button>
             </div>
         </section>
+
+        <!-- App Global Footer -->
+        <footer class="app-footer">
+            <div class="footer-content">
+                <p class="footer-text">✨ تمام حقوق اين وب‌سايت مربوط به تیم هوش تجاری رهباریان رابین است. ✨</p>
+            </div>
+        </footer>
     </div>
 
     <!-- Scripts -->
