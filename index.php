@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>سامانه هوشمند مقایسه و تطبیق قیمت کالاها</title>
+    <link rel="icon" type="image/png" href="assests/app-logo.png">
     <link rel="stylesheet" href="css/main.css?v=<?= time() ?>">
 </head>
 <body>
@@ -11,7 +12,9 @@
         <!-- App Header -->
         <header class="app-header" id="appHeader">
             <div class="brand-section" id="navBrandHome" title="بازگشت به صفحه اصلی">
-                <div class="brand-logo">⚡</div>
+                <div class="brand-logo">
+                    <img src="assests/app-logo.png" alt="سامانه قیمت‌گذاری هوشمند" class="nav-app-logo">
+                </div>
                 <div class="brand-info">
                     <h1>سامانه هوشمند مقایسه و تطبیق قیمت کالاها</h1>
                     <p>رصد و تحلیل زنده قیمت‌های رقبا (اسنپ اکسپرس & اکالا) بر اساس کاتالوگ داخلی ERP</p>

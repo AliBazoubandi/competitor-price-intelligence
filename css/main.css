@@ -130,17 +130,31 @@ body {
 }
 
 .brand-logo {
-  width: 50px;
-  height: 50px;
-  background: linear-gradient(135deg, var(--c-lime), var(--c-magenta));
+  width: 52px;
+  height: 52px;
+  background: rgba(0, 39, 43, 0.75);
+  border: 1.5px solid rgba(224, 255, 79, 0.45);
   border-radius: var(--radius-md);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.7rem;
-  font-weight: 900;
-  color: #001A1D;
-  box-shadow: var(--shadow-glow-lime);
+  overflow: hidden;
+  box-shadow: 0 4px 18px var(--shadow-glow-lime);
+  transition: all var(--transition-fast);
+  cursor: pointer;
+}
+
+.brand-section:hover .brand-logo {
+  transform: scale(1.06);
+  border-color: var(--c-lime);
+  box-shadow: 0 6px 24px var(--shadow-glow-lime);
+}
+
+.nav-app-logo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: calc(var(--radius-md) - 2px);
 }
 
 .brand-info h1 {
