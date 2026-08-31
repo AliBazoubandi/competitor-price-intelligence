@@ -34,6 +34,8 @@ document.addEventListener('DOMContentLoaded', () => {
         // Page-specific initializers
         if (pageName === 'our-prices') {
             loadInternalCatalog();
+        } else if (pageName === 'analytics') {
+            initAnalyticsPage();
         }
     }
 
@@ -1274,6 +1276,743 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         } catch (err) {
             showToast('خطا در ارتباط با سرور', 'error');
+        }
+    }
+
+    // ==========================================
+    // 7. PHASE 3: PRICE ANALYTICS & PRICING ROOM
+    // ==========================================
+    let analyticsState = {
+        page: 1,
+        limit: 50,
+        totalPages: 1,
+        total: 0,
+        search: '',
+        category: '',
+        brand: '',
+        filter: 'all',
+        sortBy: 'code',
+        sortDir: 'asc',
+        initialized: false,
+        summaryLoaded: false,
+        itemsCache: new Map()
+    };
+
+    function switchAnalyticsTab(targetTab) {
+        const subNavBtns = document.querySelectorAll('.analytics-tab-btn');
+        const subViews = {
+            'dash': document.getElementById('analyticsTabDash'),
+            'alerts': document.getElementById('analyticsTabAlerts'),
+            'table': document.getElementById('analyticsTabTable'),
+            'calc': document.getElementById('analyticsTabCalc')
+        };
+
+        subNavBtns.forEach(b => {
+            b.classList.toggle('active', b.getAttribute('data-analytics-tab') === targetTab);
+        });
+
+        Object.keys(subViews).forEach(k => {
+            if (subViews[k]) {
+                subViews[k].classList.toggle('active', k === targetTab);
+            }
+        });
+
+        if (targetTab === 'table') {
+            initTableColumnResizing('analyticsTableWrap');
+        }
+    }
+
+    // Global Event Delegation for Sub-tabs, Alert Cards, and Filter Chips
+    document.addEventListener('click', (e) => {
+        // 1. Subnav Tab Buttons
+        const tabBtn = e.target.closest('.analytics-tab-btn');
+        if (tabBtn) {
+            e.preventDefault();
+            const targetTab = tabBtn.getAttribute('data-analytics-tab');
+            if (targetTab) {
+                switchAnalyticsTab(targetTab);
+            }
+            return;
+        }
+
+        // 2. Alert Action Cards
+        const alertCard = e.target.closest('.alert-action-card');
+        if (alertCard) {
+            const filter = alertCard.getAttribute('data-alert-filter');
+            if (filter) {
+                setAnalyticsFilter(filter);
+                switchAnalyticsTab('table');
+            }
+            return;
+        }
+
+        // 3. Quick Filter Chips
+        const chip = e.target.closest('#analyticsActiveFilterChips .chip');
+        if (chip) {
+            const filter = chip.getAttribute('data-filter') || 'all';
+            setAnalyticsFilter(filter);
+            return;
+        }
+    });
+
+    function initAnalyticsPage() {
+        if (analyticsState.initialized) {
+            loadAnalyticsProducts();
+            return;
+        }
+        analyticsState.initialized = true;
+
+        // Search Input (Debounced)
+        const searchInput = document.getElementById('analyticsSearchInput');
+        let searchTimer = null;
+        if (searchInput) {
+            searchInput.addEventListener('input', (e) => {
+                clearTimeout(searchTimer);
+                searchTimer = setTimeout(() => {
+                    analyticsState.search = e.target.value.trim();
+                    analyticsState.page = 1;
+                    loadAnalyticsProducts();
+                }, 300);
+            });
+        }
+
+        // Dropdown Filters
+        const catSelect = document.getElementById('analyticsCategoryFilter');
+        if (catSelect) {
+            catSelect.addEventListener('change', (e) => {
+                analyticsState.category = e.target.value;
+                analyticsState.page = 1;
+                loadAnalyticsProducts();
+            });
+        }
+
+        const brandSelect = document.getElementById('analyticsBrandFilter');
+        if (brandSelect) {
+            brandSelect.addEventListener('change', (e) => {
+                analyticsState.brand = e.target.value;
+                analyticsState.page = 1;
+                loadAnalyticsProducts();
+            });
+        }
+
+        const statusSelect = document.getElementById('analyticsStatusFilter');
+        if (statusSelect) {
+            statusSelect.addEventListener('change', (e) => {
+                setAnalyticsFilter(e.target.value);
+            });
+        }
+
+        // Table Sort Headers
+        document.querySelectorAll('#analyticsMainTable thead th[data-sort]').forEach(th => {
+            th.addEventListener('click', () => {
+                const col = th.getAttribute('data-sort');
+                if (analyticsState.sortBy === col) {
+                    analyticsState.sortDir = analyticsState.sortDir === 'asc' ? 'desc' : 'asc';
+                } else {
+                    analyticsState.sortBy = col;
+                    analyticsState.sortDir = 'asc';
+                }
+                loadAnalyticsProducts();
+            });
+        });
+
+        // Per Page Select
+        const perPageSelect = document.getElementById('analyticsPerPageSelect');
+        if (perPageSelect) {
+            perPageSelect.addEventListener('change', (e) => {
+                analyticsState.limit = parseInt(e.target.value, 10) || 50;
+                analyticsState.page = 1;
+                loadAnalyticsProducts();
+            });
+        }
+
+        // Prev & Next Page Buttons
+        const prevBtn = document.getElementById('analyticsPrevPageBtn');
+        const nextBtn = document.getElementById('analyticsNextPageBtn');
+        if (prevBtn) {
+            prevBtn.addEventListener('click', () => {
+                if (analyticsState.page > 1) {
+                    analyticsState.page--;
+                    loadAnalyticsProducts();
+                }
+            });
+        }
+        if (nextBtn) {
+            nextBtn.addEventListener('click', () => {
+                if (analyticsState.page < analyticsState.totalPages) {
+                    analyticsState.page++;
+                    loadAnalyticsProducts();
+                }
+            });
+        }
+
+        // Refresh Button
+        const refreshBtn = document.getElementById('analyticsRefreshBtn');
+        if (refreshBtn) {
+            refreshBtn.addEventListener('click', () => {
+                loadAnalyticsSummary();
+                loadAnalyticsProducts();
+            });
+        }
+
+        // Item 360 Drawer Overlay & Close
+        const overlay = document.getElementById('item360Overlay');
+        const drawer = document.getElementById('item360Drawer');
+        const closeBtn = document.getElementById('item360CloseBtn');
+
+        function closeItem360Drawer() {
+            if (drawer) drawer.classList.remove('open');
+            if (overlay) overlay.classList.remove('active');
+        }
+
+        if (closeBtn) closeBtn.addEventListener('click', closeItem360Drawer);
+        if (overlay) overlay.addEventListener('click', closeItem360Drawer);
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') closeItem360Drawer();
+        });
+
+        // Initialize Simulator Tab
+        initSimulatorTab();
+
+        // Load Initial Data
+        loadAnalyticsSummary();
+        loadAnalyticsProducts();
+    }
+
+    function setAnalyticsFilter(filterValue) {
+        analyticsState.filter = filterValue;
+        analyticsState.page = 1;
+
+        // Update dropdown
+        const statusSelect = document.getElementById('analyticsStatusFilter');
+        if (statusSelect) statusSelect.value = filterValue;
+
+        // Update chips
+        document.querySelectorAll('#analyticsActiveFilterChips .chip').forEach(c => {
+            c.classList.toggle('active', c.getAttribute('data-filter') === filterValue);
+        });
+
+        loadAnalyticsProducts();
+    }
+
+    async function loadAnalyticsSummary() {
+        try {
+            const res = await fetch('api/index.php?route=analytics-summary');
+            const data = await res.json();
+            if (data.status !== 'success' || !data.summary) return;
+
+            const s = data.summary;
+
+            // 1. Top KPIs
+            const kTotal = document.getElementById('kpiTotalItems');
+            const kReal = document.getElementById('kpiAvgRealProfit');
+            const kGap = document.getElementById('kpiAvgMarginGap');
+            const kOver = document.getElementById('kpiOverpricedCount');
+            const kClamp = document.getElementById('kpiClampedCount');
+            const kLoss = document.getElementById('kpiLossCount');
+
+            if (kTotal) kTotal.textContent = s.total_products.toLocaleString('fa-IR');
+            if (kReal) kReal.textContent = `${s.avg_real_profit > 0 ? '+' : ''}${s.avg_real_profit.toLocaleString('fa-IR')}٪`;
+            if (kGap) kGap.textContent = `${s.avg_margin_gap.toLocaleString('fa-IR')}٪`;
+            if (kOver) kOver.textContent = s.overpriced_count.toLocaleString('fa-IR');
+            if (kClamp) kClamp.textContent = `${s.clamped_mrp_count.toLocaleString('fa-IR')} (${s.clamped_mrp_percent}٪)`;
+            if (kLoss) kLoss.textContent = `${s.loss_making_count.toLocaleString('fa-IR')} (${s.loss_making_percent}٪)`;
+
+            // 2. Alert Badges
+            const aOver = document.getElementById('alertCountOverpriced');
+            const aUnder = document.getElementById('alertCountUnderpriced');
+            const aClamp = document.getElementById('alertCountClamped');
+            const aLoss = document.getElementById('alertCountLoss');
+            const aGap = document.getElementById('alertCountHighGap');
+            const aSus = document.getElementById('alertCountSuspicious');
+
+            if (aOver) aOver.textContent = `${s.overpriced_count.toLocaleString('fa-IR')} کالا`;
+            if (aUnder) aUnder.textContent = `${s.underpriced_count.toLocaleString('fa-IR')} کالا`;
+            if (aClamp) aClamp.textContent = `${s.clamped_mrp_count.toLocaleString('fa-IR')} کالا`;
+            if (aLoss) aLoss.textContent = `${s.loss_making_count.toLocaleString('fa-IR')} کالا`;
+            if (aGap) aGap.textContent = `${(s.top_gap_brands ? s.top_gap_brands.length : 0).toLocaleString('fa-IR')} برند`;
+            if (aSus) aSus.textContent = `${s.suspicious_count.toLocaleString('fa-IR')} کالا`;
+
+            // 3. Histogram Bars
+            const histoContainer = document.getElementById('profitHistogramBars');
+            if (histoContainer && Array.isArray(s.profit_histogram)) {
+                histoContainer.innerHTML = s.profit_histogram.map(bin => `
+                    <div class="histo-bin" title="${bin.label}: ${bin.count} کالا (${bin.percent}٪)">
+                        <div class="histo-count">${bin.count > 0 ? bin.count.toLocaleString('fa-IR') : ''}</div>
+                        <div class="histo-bar-wrap">
+                            <div class="histo-bar" style="height: ${Math.max(4, bin.height_ratio)}%; background: ${bin.color};"></div>
+                        </div>
+                        <div class="histo-label">${bin.label}</div>
+                    </div>
+                `).join('');
+            }
+
+            // 4. Category Comparison Bars
+            const catList = document.getElementById('categoryBarsList');
+            if (catList && Array.isArray(s.categories)) {
+                catList.innerHTML = s.categories.map(cat => `
+                    <div class="cat-bar-item">
+                        <span class="cat-name" title="${escapeHtml(cat.name)}">${escapeHtml(cat.name)}</span>
+                        <div class="cat-track">
+                            <div class="cat-fill" style="width: ${Math.min(100, Math.max(5, (cat.count / (s.categories[0]?.count || 1)) * 100))}%;"></div>
+                        </div>
+                        <span class="cat-val">${cat.count.toLocaleString('fa-IR')} کالا</span>
+                    </div>
+                `).join('');
+
+                // Fill category dropdown if empty
+                const catSelect = document.getElementById('analyticsCategoryFilter');
+                if (catSelect && catSelect.options.length <= 1) {
+                    s.categories.forEach(c => {
+                        const opt = document.createElement('option');
+                        opt.value = c.name;
+                        opt.textContent = `${c.name} (${c.count})`;
+                        catSelect.appendChild(opt);
+                    });
+                }
+            }
+
+            // 5. Top Gap Brands Table
+            const gapTableBody = document.getElementById('topGapBrandsTableBody');
+            if (gapTableBody && Array.isArray(s.top_gap_brands)) {
+                if (s.top_gap_brands.length === 0) {
+                    gapTableBody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--color-text-muted); padding: 1.5rem;">داده‌ای یافت نشد</td></tr>`;
+                } else {
+                    gapTableBody.innerHTML = s.top_gap_brands.map(b => `
+                        <tr>
+                            <td><strong>${escapeHtml(b.name)}</strong></td>
+                            <td>${b.count.toLocaleString('fa-IR')} کالا</td>
+                            <td>${b.avg_nominal_margin.toLocaleString('fa-IR')}٪</td>
+                            <td><span class="${b.avg_real_profit >= 0 ? 'highlight-lime' : 'highlight-coral'}">${b.avg_real_profit.toLocaleString('fa-IR')}٪</span></td>
+                            <td><strong class="highlight-amber">${b.avg_gap.toLocaleString('fa-IR')}٪</strong></td>
+                            <td>
+                                <button class="btn btn-secondary" style="padding: 0.25rem 0.65rem; font-size: 0.78rem;" onclick="filterAnalyticsByBrand('${escapeHtml(b.name)}')">
+                                    نمایش اقلام ←
+                                </button>
+                            </td>
+                        </tr>
+                    `).join('');
+
+                    // Fill brand select if empty
+                    const brandSelect = document.getElementById('analyticsBrandFilter');
+                    if (brandSelect && brandSelect.options.length <= 1) {
+                        s.top_gap_brands.forEach(b => {
+                            const opt = document.createElement('option');
+                            opt.value = b.name;
+                            opt.textContent = `${b.name} (${b.count})`;
+                            brandSelect.appendChild(opt);
+                        });
+                    }
+                }
+            }
+        } catch (err) {
+            console.error('Failed to load analytics summary:', err);
+        }
+    }
+
+    window.filterAnalyticsByBrand = function(brandName) {
+        analyticsState.brand = brandName;
+        const brandSelect = document.getElementById('analyticsBrandFilter');
+        if (brandSelect) brandSelect.value = brandName;
+        const tableTabBtn = document.querySelector('[data-analytics-tab="table"]');
+        if (tableTabBtn) tableTabBtn.click();
+        loadAnalyticsProducts();
+    };
+
+    async function loadAnalyticsProducts() {
+        const tbody = document.getElementById('analyticsTableBody');
+        if (!tbody) return;
+
+        tbody.innerHTML = `<tr><td colspan="13" style="text-align: center; color: var(--color-text-muted); padding: 2rem;">در حال دریافت داده‌های اتاق قیمت...</td></tr>`;
+
+        const queryParams = new URLSearchParams({
+            route: 'analytics-products',
+            page: analyticsState.page,
+            limit: analyticsState.limit,
+            search: analyticsState.search,
+            category: analyticsState.category,
+            brand: analyticsState.brand,
+            filter: analyticsState.filter,
+            sort_by: analyticsState.sortBy,
+            sort_dir: analyticsState.sortDir
+        });
+
+        try {
+            const res = await fetch(`api/index.php?${queryParams.toString()}`);
+            const data = await res.json();
+
+            if (data.status !== 'success' || !data.data) {
+                tbody.innerHTML = `<tr><td colspan="13" style="text-align: center; color: var(--c-coral); padding: 2rem;">خطا در بارگذاری جدول</td></tr>`;
+                return;
+            }
+
+            analyticsState.total = data.total;
+            analyticsState.totalPages = data.total_pages;
+
+            // Cache items for fast drawer retrieval
+            data.data.forEach(item => {
+                analyticsState.itemsCache.set(String(item.code), item);
+            });
+
+            if (data.data.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="13" style="text-align: center; color: var(--color-text-muted); padding: 2.5rem;">کالایی با فیلترهای انتخابی یافت نشد.</td></tr>`;
+            } else {
+                tbody.innerHTML = data.data.map(item => {
+                    const compStatus = item.competitor_status || {};
+                    const badgeClass = compStatus.badge_class || 'badge-muted';
+                    const badgeLabel = compStatus.label || '—';
+
+                    const realProfitClass = item.real_profit_margin < 0 ? 'highlight-coral' : (item.real_profit_margin >= 15 ? 'highlight-lime' : '');
+                    const gapClass = item.margin_gap >= 10 ? 'highlight-amber' : '';
+
+                    return `
+                        <tr data-code="${escapeHtml(item.code)}" style="cursor: pointer;">
+                            <td style="font-family: monospace; font-weight: 700;">${escapeHtml(item.code)}</td>
+                            <td>
+                                <strong>${escapeHtml(item.name)}</strong>
+                                ${item.is_clamped_mrp ? '<span class="card-badge badge-okala" style="margin-right: 0.35rem; font-size: 0.68rem;">سقف MRP</span>' : ''}
+                                ${item.is_loss_making ? '<span class="card-badge badge-snapp" style="margin-right: 0.35rem; font-size: 0.68rem;">زیان‌ده</span>' : ''}
+                            </td>
+                            <td>${escapeHtml(item.brand || '—')}</td>
+                            <td style="font-size: 0.78rem; color: var(--color-text-muted);">${escapeHtml(item.category || 'عمومی')}</td>
+                            <td style="font-weight: 800; color: var(--c-lime);">${formatPrice(item.sale_price)}</td>
+                            <td>${formatPrice(item.consumer_price)}</td>
+                            <td style="color: var(--color-text-muted);">${formatPrice(item.core_cost)}</td>
+                            <td style="font-weight: 800;" class="${realProfitClass}">${item.real_profit_margin.toLocaleString('fa-IR')}٪</td>
+                            <td class="${gapClass}">${item.margin_gap.toLocaleString('fa-IR')}٪</td>
+                            <td>${formatPrice(item.snapp_price)}</td>
+                            <td>${formatPrice(item.okala_price)}</td>
+                            <td><span class="card-badge ${badgeClass}" style="font-size: 0.75rem;">${badgeLabel}</span></td>
+                            <td>
+                                <button class="btn btn-secondary" style="padding: 0.25rem 0.65rem; font-size: 0.78rem;" onclick="event.stopPropagation(); window.openDrawerByCode('${escapeHtml(item.code)}')">
+                                    <span>🔍</span> ۳۶۰°
+                                </button>
+                            </td>
+                        </tr>
+                    `;
+                }).join('');
+
+                // Row click handler to open Item 360 Drawer
+                tbody.querySelectorAll('tr[data-code]').forEach(row => {
+                    row.addEventListener('click', () => {
+                        const code = row.getAttribute('data-code');
+                        window.openDrawerByCode(code);
+                    });
+                });
+            }
+
+            // Update Pagination Info & Buttons
+            renderAnalyticsPagination(data);
+            initTableColumnResizing('analyticsTableWrap');
+
+        } catch (err) {
+            tbody.innerHTML = `<tr><td colspan="13" style="text-align: center; color: var(--c-coral); padding: 2rem;">خطا در ارتباط با سرور</td></tr>`;
+        }
+    }
+
+    function renderAnalyticsPagination(data) {
+        const info = document.getElementById('analyticsPaginationInfo');
+        const prevBtn = document.getElementById('analyticsPrevPageBtn');
+        const nextBtn = document.getElementById('analyticsNextPageBtn');
+        const numContainer = document.getElementById('analyticsPageNumbers');
+
+        if (info) {
+            const start = data.total === 0 ? 0 : (data.page - 1) * data.limit + 1;
+            const end = Math.min(data.page * data.limit, data.total);
+            info.textContent = `نمایش ${start.toLocaleString('fa-IR')} تا ${end.toLocaleString('fa-IR')} از ${data.total.toLocaleString('fa-IR')} کالا`;
+        }
+
+        if (prevBtn) prevBtn.disabled = data.page <= 1;
+        if (nextBtn) nextBtn.disabled = data.page >= data.total_pages;
+
+        if (numContainer) {
+            numContainer.innerHTML = '';
+            const totalP = data.total_pages;
+            const curP = data.page;
+
+            let pagesToShow = [];
+            if (totalP <= 7) {
+                for (let i = 1; i <= totalP; i++) pagesToShow.push(i);
+            } else {
+                pagesToShow.push(1);
+                if (curP > 3) pagesToShow.push('...');
+                let startP = Math.max(2, curP - 1);
+                let endP = Math.min(totalP - 1, curP + 1);
+                for (let i = startP; i <= endP; i++) pagesToShow.push(i);
+                if (curP < totalP - 2) pagesToShow.push('...');
+                pagesToShow.push(totalP);
+            }
+
+            pagesToShow.forEach(p => {
+                if (p === '...') {
+                    const span = document.createElement('span');
+                    span.className = 'pagination-ellipsis';
+                    span.textContent = '...';
+                    numContainer.appendChild(span);
+                } else {
+                    const btn = document.createElement('button');
+                    btn.className = `btn-page-number ${p === curP ? 'active' : ''}`;
+                    btn.textContent = p.toLocaleString('fa-IR');
+                    btn.addEventListener('click', () => {
+                        analyticsState.page = p;
+                        loadAnalyticsProducts();
+                    });
+                    numContainer.appendChild(btn);
+                }
+            });
+        }
+    }
+
+    // Window global to open drawer from HTML onclick
+    window.openDrawerByCode = function(code) {
+        const item = analyticsState.itemsCache.get(String(code));
+        if (item) {
+            renderItem360Drawer(item);
+        } else {
+            // Fetch single product evaluation if not in current page cache
+            fetch(`api/index.php?route=analytics-products&search=${encodeURIComponent(code)}&limit=1`)
+                .then(res => res.json())
+                .then(data => {
+                    if (data.data && data.data[0]) {
+                        analyticsState.itemsCache.set(String(code), data.data[0]);
+                        renderItem360Drawer(data.data[0]);
+                    }
+                });
+        }
+    };
+
+    function renderItem360Drawer(item) {
+        const drawer = document.getElementById('item360Drawer');
+        const overlay = document.getElementById('item360Overlay');
+        if (!drawer || !overlay) return;
+
+        // Title and Meta
+        document.getElementById('dCode').textContent = item.code;
+        document.getElementById('dTitle').textContent = item.name;
+        document.getElementById('dMeta').textContent = `برند: ${item.brand || 'عمومی'} | گروه: ${item.category || 'عمومی'} | بارکد: ${item.barcode || '—'}`;
+
+        // Prices and Key Metrics
+        document.getElementById('dSalePrice').textContent = formatPrice(item.sale_price);
+        document.getElementById('dConsumerPrice').textContent = formatPrice(item.consumer_price);
+        document.getElementById('dCoreCost').textContent = formatPrice(item.core_cost);
+        document.getElementById('dRealProfit').textContent = `${item.real_profit_margin.toLocaleString('fa-IR')}٪`;
+        document.getElementById('dNominalMargin').textContent = `${item.nominal_margin.toLocaleString('fa-IR')}٪`;
+        document.getElementById('dMarginGap').textContent = `${item.margin_gap.toLocaleString('fa-IR')}٪`;
+
+        // Waterfall Breakdown
+        const b = item.supply_chain_breakdown || {};
+        const totalSale = Math.max(1, item.sale_price);
+
+        const buyP = (b.buy_price / totalSale) * 100;
+        const logP = (b.logistics_fee / totalSale) * 100;
+        const hldP = (b.holding_fee / totalSale) * 100;
+        const hqP  = (b.hq_cost / totalSale) * 100;
+        const vatP = (b.vat_amount / totalSale) * 100;
+        const profP = Math.max(0, (b.net_profit_toman / totalSale) * 100);
+
+        const wfBar = document.getElementById('dWaterfallBar');
+        if (wfBar) {
+            wfBar.innerHTML = `
+                <div class="waterfall-seg" style="width: ${buyP}%; background: #3A506B;" title="تامین: ${formatPrice(b.buy_price)}"></div>
+                <div class="waterfall-seg" style="width: ${logP}%; background: #118AB2;" title="کرایه حمل: ${formatPrice(b.logistics_fee)}"></div>
+                <div class="waterfall-seg" style="width: ${hldP}%; background: #06D6A0;" title="ماندگاری: ${formatPrice(b.holding_fee)}"></div>
+                <div class="waterfall-seg" style="width: ${hqP}%; background: #FFD166;" title="ستاد: ${formatPrice(b.hq_cost)}"></div>
+                <div class="waterfall-seg" style="width: ${profP}%; background: var(--c-lime);" title="سود خالص: ${formatPrice(b.net_profit_toman)}"></div>
+                <div class="waterfall-seg" style="width: ${vatP}%; background: #FF6663;" title="مالیات: ${formatPrice(b.vat_amount)}"></div>
+            `;
+        }
+
+        const wfLegend = document.getElementById('dWaterfallLegend');
+        if (wfLegend) {
+            wfLegend.innerHTML = `
+                <span class="wf-leg-item"><span class="wf-leg-dot" style="background: #3A506B;"></span> تامین: <b>${formatPrice(b.buy_price)}</b></span>
+                <span class="wf-leg-item"><span class="wf-leg-dot" style="background: #118AB2;"></span> حمل: <b>${formatPrice(b.logistics_fee)}</b></span>
+                <span class="wf-leg-item"><span class="wf-leg-dot" style="background: #06D6A0;"></span> ماندگاری: <b>${formatPrice(b.holding_fee)}</b></span>
+                <span class="wf-leg-item"><span class="wf-leg-dot" style="background: #FFD166;"></span> ستاد: <b>${formatPrice(b.hq_cost)}</b></span>
+                <span class="wf-leg-item"><span class="wf-leg-dot" style="background: var(--c-lime);"></span> سود: <b>${formatPrice(b.net_profit_toman)}</b></span>
+                <span class="wf-leg-item"><span class="wf-leg-dot" style="background: #FF6663;"></span> مالیات: <b>${formatPrice(b.vat_amount)}</b></span>
+            `;
+        }
+
+        // Competitor Cards In Drawer
+        document.getElementById('dSnappPrice').textContent = formatPrice(item.snapp_price);
+        document.getElementById('dSnappDiff').textContent = item.snapp_variance !== null ? `${item.snapp_variance > 0 ? '+' : ''}${item.snapp_variance}٪ اختلاف` : 'قیمت موجود نیست';
+        document.getElementById('dOkalaPrice').textContent = formatPrice(item.okala_price);
+        document.getElementById('dOkalaDiff').textContent = item.okala_variance !== null ? `${item.okala_variance > 0 ? '+' : ''}${item.okala_variance}٪ اختلاف` : 'قیمت موجود نیست';
+
+        // Load Price History Timeline
+        const timeline = document.getElementById('dHistoryTimeline');
+        if (timeline) {
+            timeline.innerHTML = `<p style="color: var(--color-text-muted); font-size: 0.85rem;">در حال دریافت سوابق قیمت...</p>`;
+            fetch(`api/index.php?route=price-history&code=${encodeURIComponent(item.code)}`)
+                .then(res => res.json())
+                .then(histData => {
+                    if (histData.status === 'success' && Array.isArray(histData.history) && histData.history.length > 0) {
+                        timeline.innerHTML = histData.history.map(h => `
+                            <div class="ht-item">
+                                <div>
+                                    <strong>${h.platform === 'snapp' ? 'اسنپ اکسپرس' : (h.platform === 'okala' ? 'اکالا' : 'شرکت ما')}</strong>
+                                    <span style="font-size: 0.75rem; color: var(--color-text-muted); margin-right: 0.4rem;">${h.created_at || '—'}</span>
+                                </div>
+                                <div style="font-weight: 800; direction: ltr;">
+                                    ${formatPrice(h.competitor_discounted_price || h.competitor_price || h.company_price)}
+                                </div>
+                            </div>
+                        `).join('');
+                    } else {
+                        timeline.innerHTML = `<p style="color: var(--color-text-muted); font-size: 0.85rem;">هنوز سابقه تغییری برای این کالا ثبت نشده است.</p>`;
+                    }
+                })
+                .catch(() => {
+                    timeline.innerHTML = `<p style="color: var(--color-text-muted); font-size: 0.85rem;">اطلاعات تاریخچه در دسترس نیست.</p>`;
+                });
+        }
+
+        drawer.classList.add('open');
+        overlay.classList.add('active');
+    }
+
+    // Table Column Resizing Handler (Excel-like with .colgrip)
+    function initTableColumnResizing(wrapId) {
+        const wrap = document.getElementById(wrapId);
+        if (!wrap) return;
+        const table = wrap.querySelector('table');
+        if (!table) return;
+
+        const ths = table.querySelectorAll('thead th');
+        ths.forEach((th, i) => {
+            if (th.querySelector('.colgrip')) return; // Already initialized
+
+            const grip = document.createElement('div');
+            grip.className = 'colgrip';
+            grip.title = 'کشیدن: تغییر عرض ستون';
+            th.appendChild(grip);
+
+            grip.addEventListener('mousedown', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                grip.classList.add('drag');
+
+                const startX = e.clientX;
+                const startWidth = th.offsetWidth;
+
+                function onMouseMove(moveEvent) {
+                    const diff = moveEvent.clientX - startX;
+                    th.style.width = `${Math.max(60, startWidth - diff)}px`;
+                }
+
+                function onMouseUp() {
+                    grip.classList.remove('drag');
+                    document.removeEventListener('mousemove', onMouseMove);
+                    document.removeEventListener('mouseup', onMouseUp);
+                }
+
+                document.addEventListener('mousemove', onMouseMove);
+                document.addEventListener('mouseup', onMouseUp);
+            });
+        });
+    }
+
+    // Simulator Tab Logic
+    function initSimulatorTab() {
+        const pSearch = document.getElementById('calcProductSearchInput');
+        const pDropdown = document.getElementById('calcAutocompleteDropdown');
+        const runBtn = document.getElementById('calcRunSimulationBtn');
+        let selectedProduct = null;
+
+        if (pSearch && pDropdown) {
+            pSearch.addEventListener('input', (e) => {
+                const q = e.target.value.trim();
+                if (q.length < 2) {
+                    pDropdown.style.display = 'none';
+                    return;
+                }
+
+                // In-memory catalog search
+                fetch(`api/index.php?route=analytics-products&search=${encodeURIComponent(q)}&limit=8`)
+                    .then(res => res.json())
+                    .then(data => {
+                        if (data.data && data.data.length > 0) {
+                            pDropdown.innerHTML = data.data.map(p => `
+                                <div class="autocomplete-item" data-code="${escapeHtml(p.code)}">
+                                    <div class="ac-top">
+                                        <span class="ac-code">${escapeHtml(p.code)}</span>
+                                        <span class="ac-brand">${escapeHtml(p.brand || '')}</span>
+                                    </div>
+                                    <div class="ac-title">${escapeHtml(p.name)}</div>
+                                    <div class="ac-price">${formatPrice(p.sale_price)}</div>
+                                </div>
+                            `).join('');
+                            pDropdown.style.display = 'block';
+
+                            pDropdown.querySelectorAll('.autocomplete-item').forEach(itemEl => {
+                                itemEl.addEventListener('click', () => {
+                                    const c = itemEl.getAttribute('data-code');
+                                    selectedProduct = data.data.find(x => x.code === c);
+                                    if (selectedProduct) {
+                                        pSearch.value = `${selectedProduct.code} — ${selectedProduct.name}`;
+                                        pDropdown.style.display = 'none';
+                                        runSimulation(selectedProduct);
+                                    }
+                                });
+                            });
+                        } else {
+                            pDropdown.style.display = 'none';
+                        }
+                    });
+            });
+
+            document.addEventListener('click', (e) => {
+                if (!pSearch.contains(e.target) && !pDropdown.contains(e.target)) {
+                    pDropdown.style.display = 'none';
+                }
+            });
+        }
+
+        if (runBtn) {
+            runBtn.addEventListener('click', () => {
+                if (selectedProduct) {
+                    runSimulation(selectedProduct);
+                } else {
+                    showToast('لطفاً ابتدا یک کالا را انتخاب کنید', 'info');
+                }
+            });
+        }
+
+        async function runSimulation(product) {
+            const targetProfit = parseFloat(document.getElementById('calcTargetProfitInput')?.value) || 15.0;
+            const targetDiscount = parseFloat(document.getElementById('calcTargetDiscountInput')?.value) || 3.0;
+
+            try {
+                const res = await fetch('api/index.php?route=simulate-price', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        code: product.code,
+                        desired_profit: targetProfit,
+                        target_discount: targetDiscount
+                    })
+                });
+                const data = await res.json();
+                if (data.status === 'success' && data.simulation) {
+                    const sim = data.simulation;
+                    document.getElementById('calcEmptyHint')?.classList.add('hidden');
+                    document.getElementById('calcResultContent')?.classList.remove('hidden');
+
+                    document.getElementById('calcResSuggestedPrice').textContent = formatPrice(sim.suggested_price);
+                    document.getElementById('calcResRealProfit').textContent = `${sim.real_profit_margin.toLocaleString('fa-IR')}٪`;
+                    document.getElementById('calcResMrpDiscount').textContent = `${sim.discount_from_mrp.toLocaleString('fa-IR')}٪ از مصرف‌کننده`;
+
+                    const constraintEl = document.getElementById('calcResConstraint');
+                    if (constraintEl) {
+                        constraintEl.innerHTML = sim.is_constrained_by_mrp
+                            ? `<span class="card-badge badge-okala">محدود شده با سقف مصرف‌کننده (MRP)</span>`
+                            : `<span class="card-badge badge-emerald">بدون محدودیت سقف</span>`;
+                    }
+                }
+            } catch (err) {
+                showToast('خطا در اجرای شبیه‌سازی', 'error');
+            }
         }
     }
 

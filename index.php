@@ -661,7 +661,7 @@
         </div>
 
         <!-- ==========================================
-             7. ANALYTICS & HISTORY PREVIEW (PHASE 3)
+             7. ANALYTICS & PRICING ROOM (PHASE 3)
              ========================================== -->
         <section class="page-view" id="page-analytics">
             <div class="page-nav-bar">
@@ -670,24 +670,479 @@
                         <span>→</span> بازگشت به صفحه اصلی
                     </button>
                     <div>
-                        <h2 class="page-title">📊 تاریخچه قیمت و تحلیل مقایسه‌ای (فاز ۳)</h2>
-                        <p class="page-subtitle">تحلیل شکاف قیمت‌ها، دسته‌بندی اقلام گران‌تر و ارزان‌تر و ثبت تاریخچه استخراج</p>
+                        <h2 class="page-title"><img src="assests/price history.png" alt="Price History" class="header-inline-logo"> تاریخچه و تحلیل قیمت کالاها (اتاق قیمت)</h2>
+                        <p class="page-subtitle">رصد شکاف قیمت با رقبا، تحلیل حاشیه سود واقعی، پایش سقف قیمت مصرف‌کننده و شبیه‌سازی سناریوهای قیمت‌گذاری</p>
                     </div>
                 </div>
-                <span class="card-badge badge-pink">آماده پیاده‌سازی</span>
+                <div style="display: flex; gap: 0.65rem; align-items: center; flex-wrap: wrap;">
+                    <a href="api/index.php?route=export-analytics-excel" class="btn btn-secondary" id="analyticsExportCsvBtn" target="_blank" title="دانلود گزارش ساختاریافته و رنگی اکسل (XLS)">
+                        <span>📊</span> خروجی اکسل تحلیلی
+                    </a>
+                    <button class="btn btn-primary" id="analyticsRefreshBtn" title="بازخوانی تحلیل قیمت‌ها">
+                        <span>🔄</span> بروزرسانی تحلیل
+                    </button>
+                </div>
             </div>
 
-            <div class="catalog-table-panel" style="text-align: center; padding: 3rem 1.5rem;">
-                <div style="font-size: 3rem; margin-bottom: 1rem;">📊</div>
-                <h3 style="font-size: 1.3rem; font-weight: 800; margin-bottom: 0.75rem;">ماژول تحلیل و تاریخچه قیمت</h3>
-                <p style="color: var(--color-text-muted); max-width: 600px; margin: 0 auto 1.5rem;">
-                    این ماژول در <strong>فاز ۳</strong> فعال می‌شود و سوابق استعلام، نمودارهای نوسان قیمت در طول زمان، درصد اختلاف قیمت (بیش از ۲٪ گران‌تر، ارزان‌تر، فرصت تخفیف بالا) و خروجی گزارش Excel/CSV را فراهم می‌سازد.
-                </p>
-                <button class="btn btn-primary" data-navigate="our-prices">
-                    <span>مشاهده کاتالوگ قیمت‌های ما</span>
+            <!-- Top Analytics KPI Grid -->
+            <div class="analytics-kpis-grid">
+                <div class="analytics-kpi-card kpi-blue">
+                    <div class="kpi-header">
+                        <span class="kpi-title">کل کالاهای تحلیل‌شده</span>
+                        <span class="kpi-icon">📦</span>
+                    </div>
+                    <div class="kpi-value" id="kpiTotalItems">۰</div>
+                    <div class="kpi-meta">بر اساس کاتالوگ جاری ERP</div>
+                </div>
+
+                <div class="analytics-kpi-card kpi-lime">
+                    <div class="kpi-header">
+                        <span class="kpi-title">میانگین سود واقعی</span>
+                        <span class="kpi-icon">📈</span>
+                    </div>
+                    <div class="kpi-value highlight-lime" id="kpiAvgRealProfit">۰٪</div>
+                    <div class="kpi-meta">پس از کسر هزینه‌های زنجیره و مالیات</div>
+                </div>
+
+                <div class="analytics-kpi-card kpi-amber">
+                    <div class="kpi-header">
+                        <span class="kpi-title">میانگین شکاف سود</span>
+                        <span class="kpi-icon">⚖️</span>
+                    </div>
+                    <div class="kpi-value highlight-amber" id="kpiAvgMarginGap">۰٪</div>
+                    <div class="kpi-meta">اختلاف سود اسمی و سود واقعی</div>
+                </div>
+
+                <div class="analytics-kpi-card kpi-coral">
+                    <div class="kpi-header">
+                        <span class="kpi-title">گران‌تر از رقبا</span>
+                        <span class="kpi-icon">🔴</span>
+                    </div>
+                    <div class="kpi-value highlight-coral" id="kpiOverpricedCount">۰</div>
+                    <div class="kpi-meta">قیمت ما > ۲٪ بالاتر از اسنپ/اکالا</div>
+                </div>
+
+                <div class="analytics-kpi-card kpi-magenta">
+                    <div class="kpi-header">
+                        <span class="kpi-title">چسبیده به سقف مصرف‌کننده</span>
+                        <span class="kpi-icon">🛑</span>
+                    </div>
+                    <div class="kpi-value highlight-magenta" id="kpiClampedCount">۰</div>
+                    <div class="kpi-meta">محدود شده با قیمت مصرف‌کننده (MRP)</div>
+                </div>
+
+                <div class="analytics-kpi-card kpi-purple">
+                    <div class="kpi-header">
+                        <span class="kpi-title">اقلام زیان‌ده واقعی</span>
+                        <span class="kpi-icon">⚠️</span>
+                    </div>
+                    <div class="kpi-value highlight-coral" id="kpiLossCount">۰</div>
+                    <div class="kpi-meta">حاشیه سود خالص منفی</div>
+                </div>
+            </div>
+
+            <!-- Sub-Tabs Navigation -->
+            <div class="analytics-subnav-bar">
+                <button class="analytics-tab-btn active" data-analytics-tab="dash">
+                    <span>📊</span> داشبورد تحلیلی و نمودارها
+                </button>
+                <button class="analytics-tab-btn" data-analytics-tab="alerts">
+                    <span>⚠️</span> دیده‌بان هشدارها و فرصت‌ها
+                </button>
+                <button class="analytics-tab-btn" data-analytics-tab="table">
+                    <span>📋</span> جدول جامع و مقایسه‌ای اقلام
+                </button>
+                <button class="analytics-tab-btn" data-analytics-tab="calc">
+                    <span>⚡</span> محاسبه‌گر و شبیه‌ساز قیمت
                 </button>
             </div>
+
+            <!-- ==========================================
+                 TAB 1: ANALYTICS DASHBOARD & CHARTS
+                 ========================================== -->
+            <div class="analytics-tab-view active" id="analyticsTabDash">
+                <div class="analytics-charts-grid">
+                    <!-- Chart 1: Profit Margin Distribution Histogram -->
+                    <div class="chart-panel">
+                        <div class="chart-header">
+                            <div>
+                                <h3 class="chart-title">توزیع حاشیه سود واقعی کالاها</h3>
+                                <p class="chart-subtitle">درصد و تعداد اقلام در هر بازه سودآوری خالص</p>
+                            </div>
+                        </div>
+                        <div class="histogram-container" id="profitHistogramBars">
+                            <!-- Populated dynamically via JS -->
+                        </div>
+                    </div>
+
+                    <!-- Chart 2: Category Margins Comparison -->
+                    <div class="chart-panel">
+                        <div class="chart-header">
+                            <div>
+                                <h3 class="chart-title">حاشیه سود واقعی در گروه‌های کالایی</h3>
+                                <p class="chart-subtitle">میانگین سود و تعداد اقلام در پرکالاترین دسته‌ها</p>
+                            </div>
+                        </div>
+                        <div class="category-bars-list" id="categoryBarsList">
+                            <!-- Populated dynamically via JS -->
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Ranking Table: Top Profit Gap Brands -->
+                <div class="chart-panel" style="margin-top: 1.5rem;">
+                    <div class="chart-header">
+                        <div>
+                            <h3 class="chart-title">برندهای با بیشترین شکاف سود (سود اسمی − سود واقعی)</h3>
+                            <p class="chart-subtitle">شناسایی برندهایی که به دلیل سقف مصرف‌کننده یا هزینه‌های بالا سود کمتری نسبت به پیش‌بینی محقق می‌کنند</p>
+                        </div>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="custom-table" id="topGapBrandsTable">
+                            <thead>
+                                <tr>
+                                    <th>نام برند</th>
+                                    <th>تعداد اقلام</th>
+                                    <th>میانگین سود اسمی</th>
+                                    <th>میانگین سود واقعی</th>
+                                    <th>شکاف سود</th>
+                                    <th>عملیات</th>
+                                </tr>
+                            </thead>
+                            <tbody id="topGapBrandsTableBody">
+                                <!-- Populated dynamically via JS -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ==========================================
+                 TAB 2: SMART ALERTS & OPPORTUNITIES
+                 ========================================== -->
+            <div class="analytics-tab-view" id="analyticsTabAlerts">
+                <div class="alerts-cards-grid">
+                    <div class="alert-action-card border-coral" data-alert-filter="overpriced">
+                        <div class="aac-top">
+                            <span class="aac-title">گران‌تر از رقبا (+۲٪ بالاتر)</span>
+                            <span class="aac-badge" id="alertCountOverpriced">۰ کالا</span>
+                        </div>
+                        <p class="aac-desc">کالاهایی که قیمت فروش ما از کمترین قیمت اسنپ یا اکالا بالاتر است و ریسک از دست دادن فروش دارند.</p>
+                        <button class="btn btn-secondary aac-btn">مشاهده و فیلتر اقلام گران‌تر ←</button>
+                    </div>
+
+                    <div class="alert-action-card border-lime" data-alert-filter="underpriced">
+                        <div class="aac-top">
+                            <span class="aac-title">ارزان‌تر از رقبا (فرصت رقابتی)</span>
+                            <span class="aac-badge badge-emerald" id="alertCountUnderpriced">۰ کالا</span>
+                        </div>
+                        <p class="aac-desc">کالاهایی که قیمت ما پایین‌تر و رقابتی‌تر از رقباست و می‌توان در کمپین‌های بازاریابی روی آن‌ها تمرکز کرد.</p>
+                        <button class="btn btn-secondary aac-btn">مشاهده اقلام رقابتی ←</button>
+                    </div>
+
+                    <div class="alert-action-card border-magenta" data-alert-filter="clamped">
+                        <div class="aac-top">
+                            <span class="aac-title">چسبیده به سقف مصرف‌کننده (MRP)</span>
+                            <span class="aac-badge badge-okala" id="alertCountClamped">۰ کالا</span>
+                        </div>
+                        <p class="aac-desc">کالاهایی که به سقف قیمت درج شده روی کالا خورده‌اند و امکان افزایش قیمت فروش شرکت بدون تغییر قیمت مصرف‌کننده وجود ندارد.</p>
+                        <button class="btn btn-secondary aac-btn">مشاهده اقلام سقف MRP ←</button>
+                    </div>
+
+                    <div class="alert-action-card border-red" data-alert-filter="loss">
+                        <div class="aac-top">
+                            <span class="aac-title">زیان‌ده واقعی (سود خالص منفی)</span>
+                            <span class="aac-badge badge-snapp" id="alertCountLoss">۰ کالا</span>
+                        </div>
+                        <p class="aac-desc">کالاهایی که قیمت فروش آن‌ها پس از کسر مالیات، کرایه حمل و هزینه‌های انبارداری کمتر از بهای تامین است.</p>
+                        <button class="btn btn-secondary aac-btn">مشاهده اقلام زیان‌ده ←</button>
+                    </div>
+
+                    <div class="alert-action-card border-amber" data-alert-filter="high_gap">
+                        <div class="aac-top">
+                            <span class="aac-title">شکاف سود بالای ۱۰ درصد</span>
+                            <span class="aac-badge badge-amber" id="alertCountHighGap">۰ کالا</span>
+                        </div>
+                        <p class="aac-desc">کالاهایی با انحراف معنادار بین حاشیه سود پیش‌بینی شده در نرم‌افزار و سود واقعی محقق شده.</p>
+                        <button class="btn btn-secondary aac-btn">مشاهده اقلام شکاف بالا ←</button>
+                    </div>
+
+                    <div class="alert-action-card border-purple" data-alert-filter="suspicious">
+                        <div class="aac-top">
+                            <span class="aac-title">داده‌های مشکوک ERP</span>
+                            <span class="aac-badge badge-purple" id="alertCountSuspicious">۰ کالا</span>
+                        </div>
+                        <p class="aac-desc">کالاهایی با قیمت صفر، قیمت مصرف‌کننده کمتر از بهای خرید، یا نقص بارکد جهت بازبینی و اصلاح در سیستم مالی.</p>
+                        <button class="btn btn-secondary aac-btn">مشاهده داده‌های مشکوک ←</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ==========================================
+                 TAB 3: FULL DATA GRID WITH EXCEL-RESIZE
+                 ========================================== -->
+            <div class="analytics-tab-view" id="analyticsTabTable">
+                <div class="catalog-table-panel">
+                    <!-- Filters Toolbar -->
+                    <div class="analytics-filter-toolbar">
+                        <div class="aft-search">
+                            <span class="aft-search-icon">🔍</span>
+                            <input type="text" id="analyticsSearchInput" class="table-search-input" placeholder="جستجو در نام کالا، کد، بارکد یا برند...">
+                        </div>
+
+                        <div class="aft-dropdowns">
+                            <select id="analyticsCategoryFilter" class="pagination-select" style="min-width: 170px;">
+                                <option value="">همه گروه‌های کالایی</option>
+                            </select>
+
+                            <select id="analyticsBrandFilter" class="pagination-select" style="min-width: 140px;">
+                                <option value="">همه برندها</option>
+                            </select>
+
+                            <select id="analyticsStatusFilter" class="pagination-select" style="min-width: 150px;">
+                                <option value="all">همه وضعیت‌ها</option>
+                                <option value="overpriced">🔴 گران‌تر از رقبا</option>
+                                <option value="underpriced">🟢 ارزان‌تر از رقبا</option>
+                                <option value="clamped">🛑 چسبیده به سقف MRP</option>
+                                <option value="loss">⚠️ زیان‌ده واقعی</option>
+                                <option value="high_gap">📊 شکاف سود بالای ۱۰٪</option>
+                                <option value="suspicious">🔍 داده مشکوک</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Active Filter Chips -->
+                    <div class="quick-chips" id="analyticsActiveFilterChips">
+                        <span>فیلترهای سریع:</span>
+                        <button class="chip active" data-filter="all">همه</button>
+                        <button class="chip" data-filter="overpriced">🔴 گران‌تر از رقبا</button>
+                        <button class="chip" data-filter="underpriced">🟢 ارزان‌تر از رقبا</button>
+                        <button class="chip" data-filter="clamped">🛑 سقف MRP</button>
+                        <button class="chip" data-filter="loss">⚠️ زیان‌ده</button>
+                    </div>
+
+                    <!-- Table with Resizable Columns -->
+                    <div class="table-responsive" id="analyticsTableWrap">
+                        <table class="custom-table resizable-table" id="analyticsMainTable">
+                            <thead>
+                                <tr>
+                                    <th data-sort="code">کد کالا <span class="sort-icon">⇅</span></th>
+                                    <th data-sort="name">نام کالا <span class="sort-icon">⇅</span></th>
+                                    <th data-sort="brand">برند <span class="sort-icon">⇅</span></th>
+                                    <th data-sort="category">گروه <span class="sort-icon">⇅</span></th>
+                                    <th data-sort="sale_price">قیمت فروش ما <span class="sort-icon">⇅</span></th>
+                                    <th data-sort="consumer_price">قیمت مصرف‌کننده <span class="sort-icon">⇅</span></th>
+                                    <th data-sort="core_cost">هسته هزینه <span class="sort-icon">⇅</span></th>
+                                    <th data-sort="real_profit_margin">سود واقعی فعلی <span class="sort-icon">⇅</span></th>
+                                    <th data-sort="margin_gap">شکاف سود <span class="sort-icon">⇅</span></th>
+                                    <th data-sort="snapp_price">قیمت اسنپ <span class="sort-icon">⇅</span></th>
+                                    <th data-sort="okala_price">قیمت اکالا <span class="sort-icon">⇅</span></th>
+                                    <th>وضعیت رقابتی</th>
+                                    <th>عملیات</th>
+                                </tr>
+                            </thead>
+                            <tbody id="analyticsTableBody">
+                                <tr>
+                                    <td colspan="13" style="text-align: center; color: var(--color-text-muted); padding: 2.5rem;">
+                                        در حال بارگذاری اطلاعات اتاق قیمت...
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- Pagination Controls -->
+                    <div class="table-pagination-bar" id="analyticsPaginationBar">
+                        <div class="pagination-info">
+                            <span id="analyticsPaginationInfo">نمایش ۱ تا ۵۰ از ۰ کالا</span>
+                        </div>
+                        <div class="pagination-controls">
+                            <button class="btn-page-nav" id="analyticsPrevPageBtn" disabled>
+                                <span>→</span> صفحه قبل
+                            </button>
+                            <div class="pagination-numbers" id="analyticsPageNumbers"></div>
+                            <button class="btn-page-nav" id="analyticsNextPageBtn" disabled>
+                                صفحه بعد <span>←</span>
+                            </button>
+                        </div>
+                        <div class="pagination-per-page">
+                            <span>تعداد در صفحه:</span>
+                            <select id="analyticsPerPageSelect" class="pagination-select">
+                                <option value="50" selected>۵۰</option>
+                                <option value="100">۱۰۰</option>
+                                <option value="200">۲۰۰</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ==========================================
+                 TAB 4: PRICE CALCULATOR & SIMULATOR
+                 ========================================== -->
+            <div class="analytics-tab-view" id="analyticsTabCalc">
+                <div class="calculator-panel">
+                    <div class="calc-header">
+                        <div>
+                            <h3 class="calc-title">شبیه‌ساز و محاسبه‌گر قیمت پیشنهادی هوشمند</h3>
+                            <p class="calc-subtitle">محاسبه قیمت بهینه فروش و حاشیه سود محقق شده تحت قید سقف قیمت مصرف‌کننده (MRP)</p>
+                        </div>
+                    </div>
+
+                    <div class="calc-grid">
+                        <div class="calc-form-card">
+                            <h4 class="calc-card-title">تنظیم پارامترهای سناریو</h4>
+                            
+                            <div class="calc-form-group">
+                                <label class="calc-label">انتخاب کالا جهت شبیه‌سازی:</label>
+                                <input type="text" id="calcProductSearchInput" class="main-search-input" placeholder="جستجو و انتخاب کالا از کاتالوگ...">
+                                <div class="autocomplete-dropdown" id="calcAutocompleteDropdown"></div>
+                            </div>
+
+                            <div class="calc-inputs-row">
+                                <div class="calc-form-group">
+                                    <label class="calc-label">درصد حاشیه سود مطلوب فروشگاه:</label>
+                                    <div class="input-with-unit">
+                                        <input type="number" id="calcTargetProfitInput" class="calc-num-input" value="15" min="0" max="60" step="1">
+                                        <span>٪</span>
+                                    </div>
+                                </div>
+
+                                <div class="calc-form-group">
+                                    <label class="calc-label">تخفیف هدف از قیمت مصرف‌کننده:</label>
+                                    <div class="input-with-unit">
+                                        <input type="number" id="calcTargetDiscountInput" class="calc-num-input" value="3" min="0" max="40" step="0.5">
+                                        <span>٪</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <button class="btn btn-primary" id="calcRunSimulationBtn" style="width: 100%; margin-top: 1rem;">
+                                <span>⚡</span> اجرای شبیه‌سازی قیمت
+                            </button>
+                        </div>
+
+                        <div class="calc-result-card" id="calcResultCard">
+                            <h4 class="calc-card-title">نتیجه و پیشنهاد موتور قیمت‌گذاری</h4>
+                            <div class="calc-empty-hint" id="calcEmptyHint">
+                                <span>💡</span>
+                                <p>کالای مورد نظر را از کادر روبرو انتخاب کنید تا قیمت پیشنهادی و تحلیل اثرات حاشیه سود محاسبه شود.</p>
+                            </div>
+
+                            <div class="calc-result-content hidden" id="calcResultContent">
+                                <div class="calc-res-item">
+                                    <span class="cri-label">قیمت پیشنهادی نهایی (با مالیات):</span>
+                                    <span class="cri-val highlight-price" id="calcResSuggestedPrice">—</span>
+                                </div>
+                                <div class="calc-res-item">
+                                    <span class="cri-label">سود واقعی محقق شده:</span>
+                                    <span class="cri-val" id="calcResRealProfit">—</span>
+                                </div>
+                                <div class="calc-res-item">
+                                    <span class="cri-label">تخفیف ایجاد شده از مصرف‌کننده:</span>
+                                    <span class="cri-val" id="calcResMrpDiscount">—</span>
+                                </div>
+                                <div class="calc-res-item">
+                                    <span class="cri-label">وضعیت سقف مصرف‌کننده:</span>
+                                    <span class="cri-val" id="calcResConstraint">—</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
         </section>
+
+        <!-- ==========================================
+             ITEM 360 DRAWER (SIDE MODAL)
+             ========================================== -->
+        <div class="drawer-overlay" id="item360Overlay"></div>
+        <aside class="item-360-drawer" id="item360Drawer">
+            <div class="drawer-header">
+                <div class="drawer-title-group">
+                    <span class="badge-code" id="dCode">P1001</span>
+                    <h3 class="drawer-title" id="dTitle">عنوان کامل کالا</h3>
+                    <span class="drawer-meta" id="dMeta">برند: بهار | گروه: روغن</span>
+                </div>
+                <button class="drawer-close-btn" id="item360CloseBtn">✕</button>
+            </div>
+
+            <div class="drawer-body">
+                <!-- Cost Waterfall Breakdown -->
+                <div class="drawer-section">
+                    <h4 class="drawer-section-title">آبشار تفکیک هزینه و سود کالا (Cost Waterfall)</h4>
+                    <div class="waterfall-bar" id="dWaterfallBar">
+                        <!-- Populated dynamically via JS -->
+                    </div>
+                    <div class="waterfall-legend" id="dWaterfallLegend">
+                        <!-- Populated dynamically via JS -->
+                    </div>
+                </div>
+
+                <!-- Pricing & Margins Key-Value Grid -->
+                <div class="drawer-section">
+                    <h4 class="drawer-section-title">شاخص‌های مالی و سودآوری</h4>
+                    <div class="drawer-kv-grid">
+                        <div class="dkv-item">
+                            <span class="dkv-label">قیمت فروش شرکت (با مالیات):</span>
+                            <span class="dkv-val highlight-price" id="dSalePrice">—</span>
+                        </div>
+                        <div class="dkv-item">
+                            <span class="dkv-label">قیمت مصرف‌کننده (MRP):</span>
+                            <span class="dkv-val" id="dConsumerPrice">—</span>
+                        </div>
+                        <div class="dkv-item">
+                            <span class="dkv-label">هسته بهای تامین (Core Cost):</span>
+                            <span class="dkv-val" id="dCoreCost">—</span>
+                        </div>
+                        <div class="dkv-item">
+                            <span class="dkv-label">سود واقعی فعلی:</span>
+                            <span class="dkv-val highlight-lime" id="dRealProfit">—</span>
+                        </div>
+                        <div class="dkv-item">
+                            <span class="dkv-label">سود اسمی (مارک‌آپ):</span>
+                            <span class="dkv-val" id="dNominalMargin">—</span>
+                        </div>
+                        <div class="dkv-item">
+                            <span class="dkv-label">شکاف سود:</span>
+                            <span class="dkv-val highlight-amber" id="dMarginGap">—</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Competitor Comparison In Drawer -->
+                <div class="drawer-section">
+                    <h4 class="drawer-section-title">قیمت‌های لحظه‌ای رقبا</h4>
+                    <div class="drawer-comp-grid">
+                        <div class="dcomp-card snapp-theme">
+                            <div class="dcomp-header">
+                                <img src="assests/website-snap.png" alt="Snapp" class="platform-col-logo">
+                                <span>اسنپ اکسپرس</span>
+                            </div>
+                            <div class="dcomp-price" id="dSnappPrice">—</div>
+                            <div class="dcomp-diff" id="dSnappDiff">—</div>
+                        </div>
+
+                        <div class="dcomp-card okala-theme">
+                            <div class="dcomp-header">
+                                <img src="assests/store-okala.png" alt="Okala" class="platform-col-logo">
+                                <span>اکالا (افق کوروش)</span>
+                            </div>
+                            <div class="dcomp-price" id="dOkalaPrice">—</div>
+                            <div class="dcomp-diff" id="dOkalaDiff">—</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Price History Timeline -->
+                <div class="drawer-section">
+                    <h4 class="drawer-section-title">سوابق استخراج و تاریخچه قیمت</h4>
+                    <div class="history-timeline" id="dHistoryTimeline">
+                        <p style="color: var(--color-text-muted); font-size: 0.85rem;">در حال بررسی سوابق قیمت...</p>
+                    </div>
+                </div>
+            </div>
+        </aside>
 
         <!-- App Global Footer -->
         <footer class="app-footer">
@@ -698,6 +1153,6 @@
     </div>
 
     <!-- Scripts -->
-    <script src="js/app.js"></script>
+    <script src="js/app.js?v=<?= time() ?>"></script>
 </body>
 </html>

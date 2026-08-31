@@ -20,6 +20,7 @@ require_once __DIR__ . '/../lib/OkalaAPIClient.php';
 require_once __DIR__ . '/../lib/ErpConnector.php';
 require_once __DIR__ . '/../lib/TokenSetRatio.php';
 require_once __DIR__ . '/../lib/Matcher.php';
+require_once __DIR__ . '/../lib/PriceAnalyzer.php';
 
 // Load .env
 $envFile = dirname(__DIR__) . '/.env';
@@ -361,6 +362,284 @@ try {
                 ], JSON_UNESCAPED_UNICODE);
             }
             break;
+
+        // ==========================================
+        // Route: analytics-summary (Phase 3 Dashboard)
+        // ==========================================
+        case 'analytics-summary':
+            $products = $dataStore->getProductsForAnalytics();
+            $evaluated = [];
+            foreach ($products as $p) {
+                $evaluated[] = PriceAnalyzer::evaluateItem($p);
+            }
+            $summary = PriceAnalyzer::generateSummary($evaluated);
+            echo json_encode([
+                'status'  => 'success',
+                'summary' => $summary,
+            ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+            break;
+
+        // ==========================================
+        // Route: analytics-products (Paginated & Filtered)
+        // ==========================================
+        case 'analytics-products':
+            $products = $dataStore->getProductsForAnalytics();
+            $search   = trim((string)($_GET['search'] ?? ''));
+            $category = trim((string)($_GET['category'] ?? ''));
+            $brand    = trim((string)($_GET['brand'] ?? ''));
+            $filter   = trim((string)($_GET['filter'] ?? 'all')); // 'overpriced', 'underpriced', 'parity', 'clamped', 'loss', 'suspicious'
+            $sortBy   = trim((string)($_GET['sort_by'] ?? 'code'));
+            $sortDir  = strtolower((string)($_GET['sort_dir'] ?? 'asc')) === 'desc' ? -1 : 1;
+            $page     = max(1, (int)($_GET['page'] ?? 1));
+            $limit    = max(1, min(200, (int)($_GET['limit'] ?? 50)));
+
+            $filtered = [];
+            foreach ($products as $p) {
+                $item = PriceAnalyzer::evaluateItem($p);
+
+                // Search query filter
+                if ($search !== '') {
+                    $sNorm = mb_strtolower($search, 'UTF-8');
+                    $matchName = mb_stripos($item['name'], $sNorm) !== false;
+                    $matchCode = mb_stripos($item['code'], $sNorm) !== false;
+                    $matchBrand = mb_stripos($item['brand'], $sNorm) !== false;
+                    if (!$matchName && !$matchCode && !$matchBrand) {
+                        continue;
+                    }
+                }
+
+                // Category filter
+                if ($category !== '' && $item['category'] !== $category) {
+                    continue;
+                }
+
+                // Brand filter
+                if ($brand !== '' && $item['brand'] !== $brand) {
+                    continue;
+                }
+
+                // Status filter
+                if ($filter === 'overpriced' && ($item['competitor_status']['key'] ?? '') !== 'overpriced') continue;
+                if ($filter === 'underpriced' && ($item['competitor_status']['key'] ?? '') !== 'underpriced') continue;
+                if ($filter === 'parity' && ($item['competitor_status']['key'] ?? '') !== 'parity') continue;
+                if ($filter === 'clamped' && !$item['is_clamped_mrp']) continue;
+                if ($filter === 'loss' && !$item['is_loss_making']) continue;
+                if ($filter === 'suspicious' && !$item['is_suspicious']) continue;
+                if ($filter === 'high_gap' && !$item['is_high_gap']) continue;
+
+                $filtered[] = $item;
+            }
+
+            // Sorting
+            usort($filtered, function ($a, $b) use ($sortBy, $sortDir) {
+                $valA = $a[$sortBy] ?? ($a['competitor_status'][$sortBy] ?? 0);
+                $valB = $b[$sortBy] ?? ($b['competitor_status'][$sortBy] ?? 0);
+                if (is_string($valA)) return strcmp((string)$valA, (string)$valB) * $sortDir;
+                return ($valA <=> $valB) * $sortDir;
+            });
+
+            $total = count($filtered);
+            $totalPages = (int)ceil($total / $limit);
+            $offset = ($page - 1) * $limit;
+            $pageData = array_slice($filtered, $offset, $limit);
+
+            echo json_encode([
+                'status'      => 'success',
+                'total'       => $total,
+                'page'        => $page,
+                'limit'       => $limit,
+                'total_pages' => $totalPages,
+                'count'       => count($pageData),
+                'data'        => $pageData
+            ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+            break;
+
+        // ==========================================
+        // Route: price-history
+        // ==========================================
+        case 'price-history':
+            $code = (string)($_GET['code'] ?? $requestData['code'] ?? '');
+            if ($code === '') {
+                echo json_encode(['status' => 'error', 'message' => 'Product code is required'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+            $history = $dataStore->getPriceHistory($code, 50);
+            echo json_encode([
+                'status'  => 'success',
+                'code'    => $code,
+                'count'   => count($history),
+                'history' => $history
+            ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+            break;
+
+        // ==========================================
+        // Route: simulate-price
+        // ==========================================
+        case 'simulate-price':
+            $code = (string)($requestData['code'] ?? $_GET['code'] ?? '');
+            $targetDiscount = (float)($requestData['target_discount'] ?? 3.0);
+            $desiredProfit  = (float)($requestData['desired_profit'] ?? 15.0);
+
+            $products = $dataStore->getProductsForAnalytics();
+            $targetProduct = null;
+            foreach ($products as $p) {
+                if ((string)$p['GoodsCode'] === $code) {
+                    $targetProduct = $p;
+                    break;
+                }
+            }
+
+            if (!$targetProduct) {
+                echo json_encode(['status' => 'error', 'message' => 'Product not found'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+
+            $currentEval = PriceAnalyzer::evaluateItem($targetProduct);
+            $suggestion  = PriceAnalyzer::suggestOptimalPrice($targetProduct, $targetDiscount, $desiredProfit);
+
+            echo json_encode([
+                'status'       => 'success',
+                'current'      => $currentEval,
+                'simulation'   => $suggestion
+            ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+            break;
+
+        // ==========================================
+        // Route: export-analytics-csv / export-analytics-excel (Styled Excel Export)
+        // ==========================================
+        case 'export-analytics-excel':
+        case 'export-analytics-csv':
+            $products = $dataStore->getProductsForAnalytics();
+            $evaluated = [];
+            foreach ($products as $p) {
+                $evaluated[] = PriceAnalyzer::evaluateItem($p);
+            }
+            $summary = PriceAnalyzer::generateSummary($evaluated);
+            $filename = 'گزارش_تحلیل_قیمت_و_سود_' . date('Y-m-d_H-i') . '.xls';
+
+            header('Content-Type: application/vnd.ms-excel; charset=utf-8');
+            header('Content-Disposition: attachment; filename="' . $filename . '"');
+            header('Cache-Control: max-age=0');
+
+            echo '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">';
+            echo '<head>';
+            echo '<meta http-equiv="Content-Type" content="text/html; charset=utf-8">';
+            echo '<!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>اتاق تحلیل قیمت</x:Name><x:WorksheetOptions><x:DisplayRightToLeft/></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->';
+            echo '<style>';
+            echo 'body, table, td, th { font-family: Tahoma, "Vazirmatn", Arial, sans-serif; font-size: 10pt; }';
+            echo '.header-title { background-color: #001C24; color: #E0FF4F; font-size: 14pt; font-weight: bold; text-align: center; height: 44px; vertical-align: middle; border: 1px solid #001418; }';
+            echo '.header-sub { background-color: #002B36; color: #E2E8F0; font-size: 10pt; text-align: center; height: 28px; vertical-align: middle; border: 1px solid #001418; }';
+            echo '.kpi-th { background-color: #0A3641; color: #FFFFFF; font-weight: bold; text-align: center; font-size: 9.5pt; height: 26px; border: 1px solid #475569; }';
+            echo '.kpi-td { background-color: #F8FAFC; color: #0F172A; font-weight: bold; text-align: center; font-size: 11pt; height: 32px; border: 1px solid #CBD5E1; }';
+            echo '.th-cell { background-color: #0A3641; color: #FFFFFF; font-weight: bold; text-align: center; vertical-align: middle; height: 38px; border: 1px solid #475569; font-size: 10pt; }';
+            echo '.td-cell { border: 1px solid #CBD5E1; padding: 6px 8px; vertical-align: middle; }';
+            echo '.td-num { text-align: left; direction: ltr; font-family: Consolas, monospace; }';
+            echo '.td-center { text-align: center; }';
+            echo '.row-even { background-color: #FFFFFF; }';
+            echo '.row-odd { background-color: #F8FAFC; }';
+            echo '.badge-overpriced { background-color: #FEE2E2; color: #991B1B; font-weight: bold; text-align: center; }';
+            echo '.badge-underpriced { background-color: #E6F9F4; color: #068A65; font-weight: bold; text-align: center; }';
+            echo '.badge-parity { background-color: #FEF3C7; color: #B45309; text-align: center; }';
+            echo '.badge-clamped { background-color: #F3E8FF; color: #7E22CE; font-weight: bold; text-align: center; }';
+            echo '.badge-loss { background-color: #FEE2E2; color: #DC2626; font-weight: bold; text-align: center; }';
+            echo '.profit-high { background-color: #ECFDF5; color: #047857; font-weight: bold; text-align: center; }';
+            echo '.profit-loss { background-color: #FEF2F2; color: #B91C1C; font-weight: bold; text-align: center; }';
+            echo '</style>';
+            echo '</head>';
+            echo '<body dir="rtl">';
+
+            echo '<table border="1" cellpadding="5" cellspacing="0" style="border-collapse: collapse;">';
+
+            // Title Banner
+            echo '<tr>';
+            echo '<th colspan="16" class="header-title">📊 سامانه هوشمند رصد، تحلیل سود و مقایسه قیمت کالاها (اتاق قیمت)</th>';
+            echo '</tr>';
+            echo '<tr>';
+            echo '<td colspan="16" class="header-sub">تاریخ گزارش: ' . date('Y/m/d H:i') . ' | واحد هوش تجاری رهباریان رابین | مبنای محاسبه: مالیات ۱۰٪ + زنجیره تامین ۹٪</td>';
+            echo '</tr>';
+
+            // Spacer
+            echo '<tr><td colspan="16" style="height: 10px; background-color: #FFFFFF; border: none;"></td></tr>';
+
+            // Executive Summary KPIs Block
+            echo '<tr>';
+            echo '<th colspan="2" class="kpi-th">کل کالاها</th>';
+            echo '<th colspan="3" class="kpi-th">میانگین سود واقعی</th>';
+            echo '<th colspan="3" class="kpi-th">میانگین شکاف سود</th>';
+            echo '<th colspan="3" class="kpi-th">گران‌تر از رقبا</th>';
+            echo '<th colspan="3" class="kpi-th">چسبیده به سقف MRP</th>';
+            echo '<th colspan="2" class="kpi-th">اقلام زیان‌ده واقعی</th>';
+            echo '</tr>';
+
+            echo '<tr>';
+            echo '<td colspan="2" class="kpi-td">' . number_format($summary['total_products']) . '</td>';
+            echo '<td colspan="3" class="kpi-td" style="color: #047857;">' . $summary['avg_real_profit'] . '٪</td>';
+            echo '<td colspan="3" class="kpi-td" style="color: #B45309;">' . $summary['avg_margin_gap'] . '٪</td>';
+            echo '<td colspan="3" class="kpi-td" style="color: #DC2626;">' . number_format($summary['overpriced_count']) . ' کالا</td>';
+            echo '<td colspan="3" class="kpi-td" style="color: #7E22CE;">' . number_format($summary['clamped_mrp_count']) . ' کالا</td>';
+            echo '<td colspan="2" class="kpi-td" style="color: #B91C1C;">' . number_format($summary['loss_making_count']) . ' کالا</td>';
+            echo '</tr>';
+
+            // Spacer
+            echo '<tr><td colspan="16" style="height: 12px; background-color: #FFFFFF; border: none;"></td></tr>';
+
+            // Table Column Headers
+            echo '<tr>';
+            echo '<th class="th-cell" style="width: 40px;">ردیف</th>';
+            echo '<th class="th-cell" style="width: 80px;">کد کالا</th>';
+            echo '<th class="th-cell" style="width: 260px;">نام کالا</th>';
+            echo '<th class="th-cell" style="width: 100px;">برند</th>';
+            echo '<th class="th-cell" style="width: 180px;">گروه کالایی</th>';
+            echo '<th class="th-cell" style="width: 110px;">قیمت فروش ما (تومان)</th>';
+            echo '<th class="th-cell" style="width: 110px;">قیمت مصرف‌کننده (تومان)</th>';
+            echo '<th class="th-cell" style="width: 100px;">هسته هزینه (تومان)</th>';
+            echo '<th class="th-cell" style="width: 85px;">سود واقعی</th>';
+            echo '<th class="th-cell" style="width: 85px;">سود اسمی</th>';
+            echo '<th class="th-cell" style="width: 85px;">شکاف سود</th>';
+            echo '<th class="th-cell" style="width: 95px;">تخفیف از MRP</th>';
+            echo '<th class="th-cell" style="width: 100px;">قیمت اسنپ (تومان)</th>';
+            echo '<th class="th-cell" style="width: 100px;">قیمت اکالا (تومان)</th>';
+            echo '<th class="th-cell" style="width: 120px;">وضعیت رقابتی</th>';
+            echo '<th class="th-cell" style="width: 90px;">سقف MRP</th>';
+            echo '</tr>';
+
+            // Rows Loop
+            $rowIndex = 1;
+            foreach ($evaluated as $eval) {
+                $rowClass = ($rowIndex % 2 === 0) ? 'row-even' : 'row-odd';
+                $compClass = 'td-center';
+                if (($eval['competitor_status']['key'] ?? '') === 'overpriced') $compClass = 'badge-overpriced';
+                elseif (($eval['competitor_status']['key'] ?? '') === 'underpriced') $compClass = 'badge-underpriced';
+                elseif (($eval['competitor_status']['key'] ?? '') === 'parity') $compClass = 'badge-parity';
+
+                $profitClass = 'td-center';
+                if ($eval['real_profit_margin'] < 0) $profitClass = 'profit-loss';
+                elseif ($eval['real_profit_margin'] >= 15) $profitClass = 'profit-high';
+
+                echo "<tr class='{$rowClass}'>";
+                echo "<td class='td-cell td-center'>" . $rowIndex++ . "</td>";
+                echo "<td class='td-cell td-center' style='font-family: monospace; font-weight: bold;'>" . htmlspecialchars((string)$eval['code']) . "</td>";
+                echo "<td class='td-cell' style='font-weight: bold;'>" . htmlspecialchars((string)$eval['name']) . "</td>";
+                echo "<td class='td-cell td-center'>" . htmlspecialchars((string)($eval['brand'] ?: '—')) . "</td>";
+                echo "<td class='td-cell' style='font-size: 8.5pt; color: #475569;'>" . htmlspecialchars((string)$eval['category']) . "</td>";
+                echo "<td class='td-cell td-num' style='font-weight: bold; color: #0284C7;'>" . number_format($eval['sale_price']) . "</td>";
+                echo "<td class='td-cell td-num'>" . ($eval['consumer_price'] > 0 ? number_format($eval['consumer_price']) : '—') . "</td>";
+                echo "<td class='td-cell td-num' style='color: #64748B;'>" . number_format($eval['core_cost']) . "</td>";
+                echo "<td class='td-cell {$profitClass}'>" . $eval['real_profit_margin'] . "٪</td>";
+                echo "<td class='td-cell td-center'>" . $eval['nominal_margin'] . "٪</td>";
+                echo "<td class='td-cell td-center' style='color: #B45309; font-weight: bold;'>" . $eval['margin_gap'] . "٪</td>";
+                echo "<td class='td-cell td-center'>" . $eval['mrp_discount_percent'] . "٪</td>";
+                echo "<td class='td-cell td-num'>" . ($eval['snapp_price'] ? number_format($eval['snapp_price']) : '—') . "</td>";
+                echo "<td class='td-cell td-num'>" . ($eval['okala_price'] ? number_format($eval['okala_price']) : '—') . "</td>";
+                echo "<td class='td-cell {$compClass}'>" . htmlspecialchars((string)($eval['competitor_status']['label'] ?? '—')) . "</td>";
+                echo "<td class='td-cell td-center' " . ($eval['is_clamped_mrp'] ? "style='background-color: #F3E8FF; color: #7E22CE; font-weight: bold;'" : "") . ">" . ($eval['is_clamped_mrp'] ? 'سقف خورده' : 'عادی') . "</td>";
+                echo "</tr>";
+            }
+
+            echo '</table>';
+            echo '</body>';
+            echo '</html>';
+            exit;
 
         default:
             http_response_code(404);

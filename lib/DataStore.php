@@ -408,4 +408,83 @@ class DataStore
 
         return false;
     }
+
+    /**
+     * Get price history snapshots for a specific internal product code.
+     *
+     * @param string $productCode
+     * @param int $limit
+     * @return array<int, array<string, mixed>>
+     */
+    public function getPriceHistory(string $productCode, int $limit = 30): array
+    {
+        if (!$this->isHealthy()) {
+            return [];
+        }
+
+        $sql = "SELECT id, run_id, my_product_code, query_text, company_price, platform,
+                       competitor_product_id, competitor_title, competitor_price, 
+                       competitor_discounted_price, competitor_discount_percentage,
+                       price_diff_amount, price_diff_pct, match_score, match_status, 
+                       created_at
+                FROM matcher_price_history
+                WHERE my_product_code = ?
+                ORDER BY created_at DESC
+                LIMIT ?";
+
+        $stmt = $this->conn->prepare($sql);
+        if ($stmt) {
+            $stmt->bind_param('si', $productCode, $limit);
+            $stmt->execute();
+            $result = $stmt->get_result();
+            $history = [];
+            while ($row = $result->fetch_assoc()) {
+                $history[] = $row;
+            }
+            $stmt->close();
+            return $history;
+        }
+
+        return [];
+    }
+
+    /**
+     * Get all active products with mappings for analytical processing.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function getProductsForAnalytics(): array
+    {
+        if (!$this->isHealthy()) {
+            return [];
+        }
+
+        $this->ensureDataSync();
+
+        $sql = "SELECT 
+                    m.my_product_code as GoodsCode,
+                    m.product_name as GoodsName,
+                    m.category_name as Category,
+                    m.barcode as Barcode,
+                    m.brand_name as Brand,
+                    m.snap_product_code,
+                    m.okala_product_code,
+                    COALESCE(v.company_price, 0) as SalePrice,
+                    COALESCE(v.consumer_price, 0) as ConsumerPrice
+                FROM product_mapping m
+                LEFT JOIN varanegar v ON m.my_product_code = v.my_product_code
+                ORDER BY m.id ASC";
+
+        $result = $this->conn->query($sql);
+        $products = [];
+        if ($result) {
+            while ($row = $result->fetch_assoc()) {
+                $row['SalePrice'] = (float) $row['SalePrice'];
+                $row['ConsumerPrice'] = (float) $row['ConsumerPrice'];
+                $products[] = $row;
+            }
+        }
+
+        return $products;
+    }
 }
