@@ -44,11 +44,13 @@
                 <div class="home-feature-card card-our-prices" data-navigate="our-prices">
                     <div>
                         <div class="card-header-flex">
-                            <div class="card-icon">📦</div>
+                            <div class="card-icon card-logo-icon">
+                                <img src="assests/Erp.png" alt="ERP Logo" class="card-logo-img">
+                            </div>
                             <span class="card-badge badge-emerald" id="homeCatalogCount">کاتالوگ ERP</span>
                         </div>
                         <h3 class="card-title">قیمت‌های ما</h3>
-                        <p class="card-desc">مشاهده کامل کاتالوگ کالاها، کد کالا (GoodsCode)، بارکد، قیمت فروش شرکت و قیمت مصرف‌کننده.</p>
+                        <p class="card-desc">مشاهده کامل کاتالوگ کالاها، کد کالا، بارکد، قیمت فروش شرکت و قیمت مصرف‌کننده.</p>
                     </div>
                     <div class="card-arrow-row">
                         <span>ورود به کاتالوگ شرکت</span>
@@ -60,7 +62,9 @@
                 <div class="home-feature-card card-snapp" data-navigate="snapp">
                     <div>
                         <div class="card-header-flex">
-                            <div class="card-icon">🛒</div>
+                            <div class="card-icon card-logo-icon">
+                                <img src="assests/website-snap.png" alt="Snapp Express Logo" class="card-logo-img">
+                            </div>
                             <span class="card-badge badge-snapp">اسنپ اکسپرس</span>
                         </div>
                         <h3 class="card-title">قیمت‌های اسنپ</h3>
@@ -76,7 +80,9 @@
                 <div class="home-feature-card card-okala" data-navigate="okala">
                     <div>
                         <div class="card-header-flex">
-                            <div class="card-icon">🏬</div>
+                            <div class="card-icon card-logo-icon">
+                                <img src="assests/store-okala.png" alt="Okala Logo" class="card-logo-img">
+                            </div>
                             <span class="card-badge badge-okala">اکالا / افق کوروش</span>
                         </div>
                         <h3 class="card-title">قیمت‌های اکالا</h3>
@@ -148,7 +154,7 @@
                         <span>→</span> بازگشت به صفحه اصلی
                     </button>
                     <div>
-                        <h2 class="page-title">📦 کاتالوگ و قیمت‌های داخلی شرکت (ERP)</h2>
+                        <h2 class="page-title"><img src="assests/Erp.png" alt="ERP" class="header-inline-logo"> کاتالوگ و قیمت‌های داخلی شرکت (ERP)</h2>
                         <p class="page-subtitle">فهرست کالاهای همگام‌سازی شده از پایگاه داده SQL Server با قیمت فروش و قیمت مصرف‌کننده</p>
                     </div>
                 </div>
@@ -223,7 +229,7 @@
                         <span>→</span> بازگشت به صفحه اصلی
                     </button>
                     <div>
-                        <h2 class="page-title">🛒 قیمت‌های اسنپ اکسپرس</h2>
+                        <h2 class="page-title"><img src="assests/website-snap.png" alt="Snapp Express" class="header-inline-logo"> قیمت‌های اسنپ اکسپرس</h2>
                         <p class="page-subtitle">جستجو و استعلام مستقیم قیمت‌ها و موجودی کالاها از اسنپ مارکت / اکسپرس</p>
                     </div>
                 </div>
@@ -253,7 +259,7 @@
 
             <div class="single-platform-grid" id="snappGrid">
                 <div class="state-empty" style="grid-column: 1 / -1;">
-                    <span class="icon">🛒</span>
+                    <span class="icon"><img src="assests/website-snap.png" alt="Snapp" style="width: 48px; height: 48px; object-fit: contain;"></span>
                     <p>نام کالا را در کادر بالا وارد کنید تا نتایج زنده اسنپ اکسپرس نمایش داده شود.</p>
                 </div>
             </div>
@@ -269,7 +275,7 @@
                         <span>→</span> بازگشت به صفحه اصلی
                     </button>
                     <div>
-                        <h2 class="page-title">🏬 قیمت‌های اکالا (افق کوروش)</h2>
+                        <h2 class="page-title"><img src="assests/store-okala.png" alt="Okala" class="header-inline-logo"> قیمت‌های اکالا (افق کوروش)</h2>
                         <p class="page-subtitle">جستجو و استعلام مستقیم قیمت‌ها و تخفیف‌های کالاها در فروشگاه‌های اکالا</p>
                     </div>
                 </div>
@@ -394,13 +400,16 @@
                     <div class="platform-header">
                         <div class="platform-brand">
                             <span class="platform-badge snapp">Snapp Express</span>
-                            <h3 class="platform-title">اسنپ اکسپرس</h3>
+                            <h3 class="platform-title">
+                                <img src="assests/website-snap.png" alt="Snapp Express" class="platform-col-logo">
+                                اسنپ اکسپرس
+                            </h3>
                         </div>
                         <span class="platform-count" id="compSnappCount">آماده جستجو</span>
                     </div>
                     <div class="products-list" id="compSnappList">
                         <div class="state-empty">
-                            <span class="icon">🛒</span>
+                            <span class="icon"><img src="assests/website-snap.png" alt="Snapp" style="width: 48px; height: 48px; object-fit: contain;"></span>
                             <p>کالایی را انتخاب یا جستجو کنید تا نتایج زنده اسنپ اکسپرس نمایش داده شود.</p>
                         </div>
                     </div>
@@ -411,13 +420,16 @@
                     <div class="platform-header">
                         <div class="platform-brand">
                             <span class="platform-badge okala">Okala</span>
-                            <h3 class="platform-title">اکالا (افق کوروش)</h3>
+                            <h3 class="platform-title">
+                                <img src="assests/store-okala.png" alt="Okala" class="platform-col-logo">
+                                اکالا (افق کوروش)
+                            </h3>
                         </div>
                         <span class="platform-count" id="compOkalaCount">آماده جستجو</span>
                     </div>
                     <div class="products-list" id="compOkalaList">
                         <div class="state-empty">
-                            <span class="icon">🏬</span>
+                            <span class="icon"><img src="assests/store-okala.png" alt="Okala" style="width: 48px; height: 48px; object-fit: contain;"></span>
                             <p>کالایی را انتخاب یا جستجو کنید تا نتایج زنده اکالا نمایش داده شود.</p>
                         </div>
                     </div>
@@ -465,11 +477,11 @@
 
                 <div class="quick-chips" id="matcherQuickChips">
                     <span>پیشنهادها:</span>
-                    <button class="chip" data-code="P1001">روغن سرخ کردنی بهار 810 گرم</button>
-                    <button class="chip" data-code="P1002">رب گوجه فرنگی روژین 800 گرم</button>
-                    <button class="chip" data-code="P1003">ماست همزده سون کاله 900 گرم</button>
-                    <button class="chip" data-code="P1004">مایع ظرفشویی پریل لیمو 1000 گرم</button>
-                    <button class="chip" data-code="P1005">شیر کم چرب کاله 1 لیتر</button>
+                    <button class="chip" data-query="روغن سرخ کردنی بهار">روغن سرخ کردنی بهار</button>
+                    <button class="chip" data-query="رب گوجه فرنگی روژین">رب گوجه فرنگی روژین</button>
+                    <button class="chip" data-query="ماست همزده سون کاله">ماست سون کاله</button>
+                    <button class="chip" data-query="مایع ظرفشویی پریل">مایع پریل</button>
+                    <button class="chip" data-query="شیر کم چرب کاله">شیر کاله</button>
                 </div>
             </div>
 
@@ -477,8 +489,8 @@
             <div class="selected-product-card" id="matcherSelectedProductCard">
                 <div class="sp-header">
                     <div class="sp-title-group">
-                        <span class="badge-code" id="mspCode">P1001</span>
-                        <h3 class="sp-title" id="mspTitle">روغن مایع سرخ کردنی بهار 810 گرم</h3>
+                        <span class="badge-code" id="mspCode">—</span>
+                        <h3 class="sp-title" id="mspTitle">عنوان کالا</h3>
                     </div>
                     <div style="display: flex; gap: 0.5rem; align-items: center;">
                         <span class="badge-barcode" id="mspBarcode">—</span>
@@ -516,13 +528,16 @@
                     <div class="platform-header">
                         <div class="platform-brand">
                             <span class="platform-badge snapp">Snapp Express</span>
-                            <h3 class="platform-title">کاندیداهای اسنپ اکسپرس</h3>
+                            <h3 class="platform-title">
+                                <img src="assests/website-snap.png" alt="Snapp" class="platform-col-logo">
+                                کاندیداهای اسنپ اکسپرس
+                            </h3>
                         </div>
                         <span class="platform-count" id="matcherSnappCount">آماده ارزیابی</span>
                     </div>
                     <div class="products-list" id="matcherSnappList">
                         <div class="state-empty">
-                            <span class="icon">🛒</span>
+                            <span class="icon"><img src="assests/website-snap.png" alt="Snapp" style="width: 48px; height: 48px; object-fit: contain;"></span>
                             <p>کالای داخلی را انتخاب کنید تا کاندیداهای اسنپ ارزیابی و رتبه‌بندی شوند.</p>
                         </div>
                     </div>
@@ -533,13 +548,16 @@
                     <div class="platform-header">
                         <div class="platform-brand">
                             <span class="platform-badge okala">Okala</span>
-                            <h3 class="platform-title">کاندیداهای اکالا</h3>
+                            <h3 class="platform-title">
+                                <img src="assests/store-okala.png" alt="Okala" class="platform-col-logo">
+                                کاندیداهای اکالا
+                            </h3>
                         </div>
                         <span class="platform-count" id="matcherOkalaCount">آماده ارزیابی</span>
                     </div>
                     <div class="products-list" id="matcherOkalaList">
                         <div class="state-empty">
-                            <span class="icon">🏬</span>
+                            <span class="icon"><img src="assests/store-okala.png" alt="Okala" style="width: 48px; height: 48px; object-fit: contain;"></span>
                             <p>کالای داخلی را انتخاب کنید تا کاندیداهای اکالا ارزیابی و رتبه‌بندی شوند.</p>
                         </div>
                     </div>
