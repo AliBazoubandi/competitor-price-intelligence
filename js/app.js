@@ -34,6 +34,8 @@ document.addEventListener('DOMContentLoaded', () => {
         // Page-specific initializers
         if (pageName === 'our-prices') {
             loadInternalCatalog();
+        } else if (pageName === 'comparison') {
+            loadComparisonTable();
         } else if (pageName === 'analytics') {
             initAnalyticsPage();
         }
@@ -88,7 +90,7 @@ document.addEventListener('DOMContentLoaded', () => {
             showToast('خطا در ارتباط با سرور', 'error');
         } finally {
             syncErpBtn.disabled = false;
-            syncErpBtn.innerHTML = `<span>🔄</span> همگام‌سازی با ERP`;
+            syncErpBtn.innerHTML = `<img src="assests/update.png" alt="همگام‌سازی" class="btn-icon-img"> همگام‌سازی با ERP`;
         }
     });
 
@@ -151,12 +153,12 @@ document.addEventListener('DOMContentLoaded', () => {
             if (json.status === 'success' && Array.isArray(json.data)) {
                 allCatalogProducts = json.data;
                 filteredCatalogProducts = allCatalogProducts;
-                
+
                 const totalCount = allCatalogProducts.length;
                 const countText = `${totalCount.toLocaleString('fa-IR')} کالا`;
                 if (homeCatalogCount) homeCatalogCount.textContent = countText;
                 if (catalogTableTotalBadge) catalogTableTotalBadge.textContent = countText;
-                
+
                 catalogCurrentPage = 1;
                 renderPaginatedCatalog();
             }
@@ -216,7 +218,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!q) {
                 filteredCatalogProducts = allCatalogProducts;
             } else {
-                filteredCatalogProducts = allCatalogProducts.filter(p => 
+                filteredCatalogProducts = allCatalogProducts.filter(p =>
                     (p.product_name && p.product_name.toLowerCase().includes(q)) ||
                     (p.my_product_code && p.my_product_code.toLowerCase().includes(q)) ||
                     (p.brand_name && p.brand_name.toLowerCase().includes(q)) ||
@@ -354,12 +356,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
         products.forEach(p => {
             const tr = document.createElement('tr');
-            
+
             const mappingTags = [];
-            if (p.snap_product_code) mappingTags.push(`<span class="badge-barcode" style="background: rgba(255,102,99,0.15); color: #FF6663; border-color: rgba(255,102,99,0.4);" title="کد اسنپ">🛒 ${escapeHtml(p.snap_product_code)}</span>`);
-            if (p.okala_product_code) mappingTags.push(`<span class="badge-barcode" style="background: rgba(255,46,204,0.15); color: #FF2ECC; border-color: rgba(255,46,204,0.4);" title="کد اکالا">🏬 ${escapeHtml(p.okala_product_code)}</span>`);
-            
-            const mappingHtml = mappingTags.length > 0 ? `<div style="display: flex; gap: 0.25rem; margin-top: 0.3rem;">${mappingTags.join('')}</div>` : '';
+            if (p.snap_product_code) mappingTags.push(`<span class="badge-barcode" style="background: rgba(255,102,99,0.15); color: #FF8B88; border-color: rgba(255,102,99,0.4);" title="کد کالا در اسنپ اکسپرس: ${escapeHtml(p.snap_product_code)}"><img src="assests/website-snap.png" class="badge-icon-img" alt="Snapp"> ${escapeHtml(p.snap_product_code)}</span>`);
+            if (p.okala_product_code) mappingTags.push(`<span class="badge-barcode" style="background: rgba(255,46,204,0.15); color: #FF70E0; border-color: rgba(255,46,204,0.4);" title="کد کالا در اکالا: ${escapeHtml(p.okala_product_code)}"><img src="assests/store-okala.png" class="badge-icon-img" alt="Okala"> ${escapeHtml(p.okala_product_code)}</span>`);
+
+            const mappingHtml = mappingTags.length > 0 ? `<div class="competitor-codes-flex" style="margin-top: 0.35rem;">${mappingTags.join('')}</div>` : '';
 
             tr.innerHTML = `
                 <td>
@@ -371,17 +373,20 @@ document.addEventListener('DOMContentLoaded', () => {
                 <td>${escapeHtml(p.category_name || 'عمومی')}</td>
                 <td style="color: var(--color-primary); font-weight: 800;">${formatPrice(p.company_price)}</td>
                 <td style="color: var(--color-text-muted);">${formatPrice(p.consumer_price)}</td>
-                <td style="font-family: monospace; direction: ltr;">${escapeHtml(p.barcode || '—')}</td>
+                <td style="direction: ltr; text-align: right;">${escapeHtml(p.barcode || '—')}</td>
                 <td>
-                    <div style="display: flex; gap: 0.35rem; flex-wrap: wrap;">
-                        <button class="btn-action-table btn-query-match" style="background: rgba(224,255,79,0.15); color: #E0FF4F; border-color: rgba(224,255,79,0.4);" title="تطبیق هوشمند کالا در فاز ۲">
-                            🎯 تطبیق
+                    <div class="row-actions-flex">
+                        <button class="btn-action-table btn-query-match" title="تطبیق هوشمند کالا در موتور تطبیق">
+                            <img src="assests/product matching.png" alt="تطبیق" class="btn-icon-img">
+                            <span>تطبیق</span>
                         </button>
-                        <button class="btn-action-table btn-query-snapp" title="استعلام قیمت در اسنپ اکسپرس">
-                            🛒 اسنپ
+                        <button class="btn-action-table btn-query-snapp" title="استعلام قیمت کالا در اسنپ اکسپرس">
+                            <img src="assests/website-snap.png" alt="اسنپ" class="btn-icon-img">
+                            <span>اسنپ</span>
                         </button>
-                        <button class="btn-action-table btn-query-okala" style="background: rgba(255, 46, 204, 0.15); color: #FF70E0; border-color: rgba(255, 46, 204, 0.3);" title="استعلام قیمت در اکالا">
-                            🏬 اکالا
+                        <button class="btn-action-table btn-query-okala" title="استعلام قیمت کالا در اکالا">
+                            <img src="assests/store-okala.png" alt="اکالا" class="btn-icon-img">
+                            <span>اکالا</span>
                         </button>
                     </div>
                 </td>
@@ -521,12 +526,12 @@ document.addEventListener('DOMContentLoaded', () => {
             const card = document.createElement('div');
             card.className = 'grid-product-card';
 
-            const discountBadge = item.discount_percentage > 0 
-                ? `<span class="discount-badge">${item.discount_percentage}٪ تخفیف</span>` 
+            const discountBadge = item.discount_percentage > 0
+                ? `<span class="discount-badge">${item.discount_percentage}٪ تخفیف</span>`
                 : '';
 
-            const stockText = item.stock_count !== null 
-                ? (item.stock_count > 0 ? `موجودی: ${item.stock_count} عدد` : 'ناموجود') 
+            const stockText = item.stock_count !== null
+                ? (item.stock_count > 0 ? `موجودی: ${item.stock_count} عدد` : 'ناموجود')
                 : 'موجود';
 
             const imageHtml = item.image
@@ -557,285 +562,792 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // ==========================================
-    // 6. PAGE: DUAL COMPARISON (SNAPP VS OKALA)
+    // 6. PAGE: COMPETITOR COMPARISON TABLE (MATCHED PRODUCTS)
     // ==========================================
-    const compSearchInput = document.getElementById('compSearchInput');
-    const compSearchBtn = document.getElementById('compSearchBtn');
-    const compAutocompleteDropdown = document.getElementById('compAutocompleteDropdown');
-    const compSelectedProductCard = document.getElementById('compSelectedProductCard');
-    const compSpTitle = document.getElementById('compSpTitle');
-    const compSpCode = document.getElementById('compSpCode');
-    const compSpBarcode = document.getElementById('compSpBarcode');
-    const compSpBrand = document.getElementById('compSpBrand');
-    const compSpCategory = document.getElementById('compSpCategory');
-    const compSpCompanyPrice = document.getElementById('compSpCompanyPrice');
-    const compSpConsumerPrice = document.getElementById('compSpConsumerPrice');
-    const compCloseSelectedBtn = document.getElementById('compCloseSelectedBtn');
-    const compSnappList = document.getElementById('compSnappList');
-    const compOkalaList = document.getElementById('compOkalaList');
-    const compSnappCount = document.getElementById('compSnappCount');
-    const compOkalaCount = document.getElementById('compOkalaCount');
+    const compTableSearchInput = document.getElementById('compTableSearchInput');
+    const compCategoryFilter = document.getElementById('compCategoryFilter');
+    const compBrandFilter = document.getElementById('compBrandFilter');
+    const compStatusFilter = document.getElementById('compStatusFilter');
+    const compMappingFilter = document.getElementById('compMappingFilter');
+    const competitorMasterTableBody = document.getElementById('competitorMasterTableBody');
+    const compRefreshAllBtn = document.getElementById('compRefreshAllBtn');
+    const compTotalMatchedBadge = document.getElementById('compTotalMatchedBadge');
 
-    let compDebounce = null;
-    let compActiveIndex = -1;
+    const compKpiTotal = document.getElementById('compKpiTotal');
+    const compKpiSnapp = document.getElementById('compKpiSnapp');
+    const compKpiOkala = document.getElementById('compKpiOkala');
+    const compKpiCheaper = document.getElementById('compKpiCheaper');
+    const compKpiExpensive = document.getElementById('compKpiExpensive');
 
-    if (compSearchInput) {
-        compSearchInput.addEventListener('input', (e) => {
-            const query = e.target.value.trim();
-            if (query.length < 1) {
-                hideCompAutocomplete();
-                return;
-            }
-            fetchCompAutocomplete(query);
-        });
+    const compPrevPageBtn = document.getElementById('compPrevPageBtn');
+    const compNextPageBtn = document.getElementById('compNextPageBtn');
+    const compPageNumbers = document.getElementById('compPageNumbers');
+    const compPerPageSelect = document.getElementById('compPerPageSelect');
+    const compPaginationInfo = document.getElementById('compPaginationInfo');
 
-        compSearchInput.addEventListener('keydown', (e) => {
-            const items = compAutocompleteDropdown.querySelectorAll('.autocomplete-item');
-            if (!compAutocompleteDropdown.classList.contains('active') || items.length === 0) {
-                if (e.key === 'Enter') {
-                    e.preventDefault();
-                    executeDualComparisonSearch(compSearchInput.value.trim());
-                }
-                return;
-            }
-            if (e.key === 'ArrowDown') {
-                e.preventDefault();
-                compActiveIndex = (compActiveIndex + 1) % items.length;
-                updateCompAutocompleteSelection(items);
-            } else if (e.key === 'ArrowUp') {
-                e.preventDefault();
-                compActiveIndex = (compActiveIndex - 1 + items.length) % items.length;
-                updateCompAutocompleteSelection(items);
-            } else if (e.key === 'Enter') {
-                e.preventDefault();
-                if (compActiveIndex >= 0 && compActiveIndex < items.length) {
-                    items[compActiveIndex].click();
-                } else {
-                    executeDualComparisonSearch(compSearchInput.value.trim());
-                    hideCompAutocomplete();
-                }
-            } else if (e.key === 'Escape') {
-                hideCompAutocomplete();
-            }
+    let compState = {
+        page: 1,
+        limit: 50,
+        search: '',
+        mappingFilter: 'all',
+        category: '',
+        brand: '',
+        status: 'all',
+        sortBy: 'mapping_updated_at',
+        sortDir: 'desc',
+        total: 0,
+        totalPages: 1,
+        categoriesPopulated: false,
+        debounceTimer: null
+    };
+
+    if (compRefreshAllBtn) {
+        compRefreshAllBtn.addEventListener('click', () => {
+            loadComparisonTable();
         });
     }
 
-    if (compSearchBtn) {
-        compSearchBtn.addEventListener('click', () => {
-            executeDualComparisonSearch(compSearchInput.value.trim());
-            hideCompAutocomplete();
+    if (compTableSearchInput) {
+        compTableSearchInput.addEventListener('input', (e) => {
+            clearTimeout(compState.debounceTimer);
+            compState.debounceTimer = setTimeout(() => {
+                compState.search = e.target.value.trim();
+                compState.page = 1;
+                loadComparisonTable();
+            }, 350);
         });
     }
 
-    document.addEventListener('click', (e) => {
-        if (compSearchInput && compAutocompleteDropdown && 
-            !compSearchInput.contains(e.target) && !compAutocompleteDropdown.contains(e.target)) {
-            hideCompAutocomplete();
-        }
-    });
+    if (compCategoryFilter) {
+        compCategoryFilter.addEventListener('change', (e) => {
+            compState.category = e.target.value;
+            compState.page = 1;
+            loadComparisonTable();
+        });
+    }
 
-    document.querySelectorAll('#compQuickChips .chip').forEach(chip => {
+    if (compBrandFilter) {
+        compBrandFilter.addEventListener('change', (e) => {
+            compState.brand = e.target.value;
+            compState.page = 1;
+            loadComparisonTable();
+        });
+    }
+
+    if (compStatusFilter) {
+        compStatusFilter.addEventListener('change', (e) => {
+            compState.status = e.target.value;
+            compState.page = 1;
+            updateCompQuickChipsSelection(e.target.value);
+            loadComparisonTable();
+        });
+    }
+
+    if (compMappingFilter) {
+        compMappingFilter.addEventListener('change', (e) => {
+            compState.mappingFilter = e.target.value;
+            compState.page = 1;
+            loadComparisonTable();
+        });
+    }
+
+    document.querySelectorAll('#compTableQuickChips .chip').forEach(chip => {
         chip.addEventListener('click', () => {
-            const query = chip.dataset.query || chip.textContent.trim();
-            compSearchInput.value = query;
-            hideCompAutocomplete();
-            executeDualComparisonSearch(query);
+            document.querySelectorAll('#compTableQuickChips .chip').forEach(c => c.classList.remove('active'));
+            chip.classList.add('active');
+
+            const filterVal = chip.dataset.filter || 'all';
+            if (filterVal === 'both') {
+                compState.mappingFilter = 'both';
+                compState.status = 'all';
+                if (compMappingFilter) compMappingFilter.value = 'both';
+                if (compStatusFilter) compStatusFilter.value = 'all';
+            } else {
+                compState.status = filterVal;
+                if (compStatusFilter) compStatusFilter.value = filterVal;
+            }
+            compState.page = 1;
+            loadComparisonTable();
         });
     });
 
-    if (compCloseSelectedBtn) {
-        compCloseSelectedBtn.addEventListener('click', () => {
-            compSelectedProductCard.classList.remove('active');
-        });
-    }
-
-    function searchInternalCatalogInMemory(query, limit = 10) {
-        if (!query) return [];
-        const q = query.trim().toLowerCase();
-        return allCatalogProducts.filter(p => 
-            (p.product_name && p.product_name.toLowerCase().includes(q)) ||
-            (p.my_product_code && p.my_product_code.toLowerCase().includes(q)) ||
-            (p.brand_name && p.brand_name.toLowerCase().includes(q)) ||
-            (p.barcode && p.barcode.toLowerCase().includes(q))
-        ).slice(0, limit);
-    }
-
-    function fetchCompAutocomplete(query) {
-        if (!query) {
-            hideCompAutocomplete();
-            return;
-        }
-
-        const matched = searchInternalCatalogInMemory(query, 10);
-        if (matched.length > 0) {
-            renderCompAutocomplete(matched);
-        } else {
-            hideCompAutocomplete();
-        }
-    }
-
-    function renderCompAutocomplete(products) {
-        compAutocompleteDropdown.innerHTML = '';
-        compActiveIndex = -1;
-
-        products.forEach((prod) => {
-            const item = document.createElement('div');
-            item.className = 'autocomplete-item';
-            item.innerHTML = `
-                <div class="auto-item-main">
-                    <span class="badge-code">${escapeHtml(prod.my_product_code)}</span>
-                    <span class="auto-item-title">${escapeHtml(prod.product_name)}</span>
-                    ${prod.barcode ? `<span class="badge-barcode">${escapeHtml(prod.barcode)}</span>` : ''}
-                </div>
-                <div class="auto-item-price">
-                    ${formatPrice(prod.company_price)}
-                </div>
-            `;
-            item.addEventListener('click', () => {
-                selectComparisonProduct(prod);
-                hideCompAutocomplete();
-            });
-            compAutocompleteDropdown.appendChild(item);
-        });
-        compAutocompleteDropdown.classList.add('active');
-    }
-
-    function updateCompAutocompleteSelection(items) {
-        items.forEach((item, idx) => {
-            if (idx === compActiveIndex) {
-                item.classList.add('selected');
-                item.scrollIntoView({ block: 'nearest' });
+    function updateCompQuickChipsSelection(statusVal) {
+        document.querySelectorAll('#compTableQuickChips .chip').forEach(c => {
+            if (c.dataset.filter === statusVal) {
+                c.classList.add('active');
+            } else if (statusVal === 'all' && c.dataset.filter === 'all') {
+                c.classList.add('active');
             } else {
-                item.classList.remove('selected');
+                c.classList.remove('active');
             }
         });
     }
 
-    function hideCompAutocomplete() {
-        if (!compAutocompleteDropdown) return;
-        compAutocompleteDropdown.classList.remove('active');
-        compAutocompleteDropdown.innerHTML = '';
-        compActiveIndex = -1;
+    // Sortable Table Headers
+    document.querySelectorAll('#competitorMasterTable th.sortable').forEach(th => {
+        th.addEventListener('click', () => {
+            const sortField = th.getAttribute('data-comp-sort');
+            if (!sortField) return;
+
+            if (compState.sortBy === sortField) {
+                compState.sortDir = (compState.sortDir === 'asc') ? 'desc' : 'asc';
+            } else {
+                compState.sortBy = sortField;
+                compState.sortDir = 'desc';
+            }
+
+            document.querySelectorAll('#competitorMasterTable th.sortable').forEach(header => {
+                header.classList.remove('sorted');
+                const icon = header.querySelector('.sort-icon');
+                if (icon) icon.textContent = '⇅';
+            });
+
+            th.classList.add('sorted');
+            const icon = th.querySelector('.sort-icon');
+            if (icon) {
+                icon.textContent = (compState.sortDir === 'asc') ? '↑' : '↓';
+            }
+
+            loadComparisonTable();
+        });
+    });
+
+    if (compPrevPageBtn) {
+        compPrevPageBtn.addEventListener('click', () => {
+            if (compState.page > 1) {
+                compState.page--;
+                loadComparisonTable();
+                scrollToCompTableTop();
+            }
+        });
     }
 
-    function selectComparisonProduct(prod) {
-        if (compSearchInput) compSearchInput.value = prod.product_name;
-        if (compSpTitle) compSpTitle.textContent = prod.product_name;
-        if (compSpCode) compSpCode.textContent = prod.my_product_code;
-        if (compSpBarcode) compSpBarcode.textContent = prod.barcode || '—';
-        if (compSpBrand) compSpBrand.textContent = prod.brand_name || '—';
-        if (compSpCategory) compSpCategory.textContent = prod.category_name || 'عمومی';
-        if (compSpCompanyPrice) compSpCompanyPrice.textContent = formatPrice(prod.company_price);
-        if (compSpConsumerPrice) compSpConsumerPrice.textContent = formatPrice(prod.consumer_price);
-
-        if (compSelectedProductCard) compSelectedProductCard.classList.add('active');
-        executeDualComparisonSearch(prod.product_name);
+    if (compNextPageBtn) {
+        compNextPageBtn.addEventListener('click', () => {
+            if (compState.page < compState.totalPages) {
+                compState.page++;
+                loadComparisonTable();
+                scrollToCompTableTop();
+            }
+        });
     }
 
-    async function executeDualComparisonSearch(query) {
-        if (!query) return;
+    if (compPerPageSelect) {
+        compPerPageSelect.addEventListener('change', (e) => {
+            compState.limit = parseInt(e.target.value, 10);
+            compState.page = 1;
+            loadComparisonTable();
+        });
+    }
 
-        compSnappList.innerHTML = `
-            <div class="state-loading">
-                <div class="spinner"></div>
-                <p>در حال جستجوی زنده در اسنپ اکسپرس...</p>
-            </div>
+    function scrollToCompTableTop() {
+        const table = document.getElementById('competitorMasterTable');
+        if (table) {
+            table.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+    }
+
+    function populateCompDropdowns(categories, brands) {
+        if (compCategoryFilter) {
+            const currentCat = compCategoryFilter.value;
+            compCategoryFilter.innerHTML = '<option value="">همه گروه‌های کالایی</option>';
+            categories.forEach(cat => {
+                const opt = document.createElement('option');
+                opt.value = cat;
+                opt.textContent = cat;
+                if (cat === currentCat) opt.selected = true;
+                compCategoryFilter.appendChild(opt);
+            });
+        }
+
+        if (compBrandFilter) {
+            const currentBrand = compBrandFilter.value;
+            compBrandFilter.innerHTML = '<option value="">همه برندها</option>';
+            brands.forEach(b => {
+                const opt = document.createElement('option');
+                opt.value = b;
+                opt.textContent = b;
+                if (b === currentBrand) opt.selected = true;
+                compBrandFilter.appendChild(opt);
+            });
+        }
+    }
+
+    async function loadComparisonTable() {
+        if (!competitorMasterTableBody) return;
+        competitorMasterTableBody.innerHTML = `
+            <tr>
+                <td colspan="10" style="text-align: center; color: var(--color-text-muted); padding: 2.5rem;">
+                    <div class="spinner" style="margin: 0 auto 0.75rem;"></div>
+                    در حال بارگذاری جدول مقایسه اقلام تطبیق‌یافته...
+                </td>
+            </tr>
         `;
-        compOkalaList.innerHTML = `
-            <div class="state-loading">
-                <div class="spinner"></div>
-                <p>در حال جستجوی زنده در اکالا...</p>
-            </div>
-        `;
-        compSnappCount.textContent = 'در حال استعلام...';
-        compOkalaCount.textContent = 'در حال استعلام...';
 
         try {
-            const res = await fetch('api/index.php?route=live-search', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ query: query })
+            const params = new URLSearchParams({
+                route: 'matched-products',
+                search: compState.search,
+                mapping_filter: compState.mappingFilter,
+                category: compState.category,
+                brand: compState.brand,
+                status: compState.status,
+                sort_by: compState.sortBy,
+                sort_dir: compState.sortDir,
+                page: compState.page,
+                limit: compState.limit
             });
+
+            const res = await fetch(`api/index.php?${params.toString()}`);
             const result = await res.json();
 
-            if (result.status === 'success' && result.data) {
-                const snappData = result.data.snapp.items || [];
-                const okalaData = result.data.okala.items || [];
+            if (result.status === 'success') {
+                compState.total = result.total || 0;
+                compState.totalPages = result.total_pages || 1;
 
-                compSnappCount.textContent = `${snappData.length} کالا یافت شد`;
-                compOkalaCount.textContent = `${okalaData.length} کالا یافت شد`;
+                if (result.stats) {
+                    if (compKpiTotal) compKpiTotal.textContent = Number(result.stats.total_matched || 0).toLocaleString('fa-IR');
+                    if (compKpiSnapp) compKpiSnapp.textContent = Number(result.stats.snapp_matched || 0).toLocaleString('fa-IR');
+                    if (compKpiOkala) compKpiOkala.textContent = Number(result.stats.okala_matched || 0).toLocaleString('fa-IR');
+                    if (compKpiCheaper) compKpiCheaper.textContent = Number(result.stats.underpriced_count || 0).toLocaleString('fa-IR');
+                    if (compKpiExpensive) compKpiExpensive.textContent = Number(result.stats.overpriced_count || 0).toLocaleString('fa-IR');
+                    if (compTotalMatchedBadge) compTotalMatchedBadge.textContent = `${Number(result.stats.total_matched || 0).toLocaleString('fa-IR')} کالای تطبیق‌یافته`;
+                }
 
-                renderComparisonColumn(compSnappList, snappData, 'snapp');
-                renderComparisonColumn(compOkalaList, okalaData, 'okala');
+                if (!compState.categoriesPopulated && result.categories && result.brands) {
+                    populateCompDropdowns(result.categories, result.brands);
+                    compState.categoriesPopulated = true;
+                }
+
+                renderComparisonTable(result.data || []);
+                renderCompPagination();
             } else {
-                renderEmptyColumn(compSnappList, 'کالایی در اسنپ اکسپرس یافت نشد');
-                renderEmptyColumn(compOkalaList, 'کالایی در اکالا یافت نشد');
-                compSnappCount.textContent = '۰ کالا';
-                compOkalaCount.textContent = '۰ کالا';
+                competitorMasterTableBody.innerHTML = `
+                    <tr>
+                        <td colspan="10" style="text-align: center; color: var(--color-warning); padding: 2.5rem;">
+                            ${escapeHtml(result.message || 'خطا در دریافت اطلاعات جدول مقایسه')}
+                        </td>
+                    </tr>
+                `;
             }
         } catch (err) {
-            renderEmptyColumn(compSnappList, 'خطا در ارتباط با اسنپ اکسپرس');
-            renderEmptyColumn(compOkalaList, 'خطا در ارتباط با اکالا');
-            compSnappCount.textContent = 'خطا';
-            compOkalaCount.textContent = 'خطا';
+            competitorMasterTableBody.innerHTML = `
+                <tr>
+                    <td colspan="10" style="text-align: center; color: var(--color-warning); padding: 2.5rem;">
+                        خطا در برقراری ارتباط با سرور
+                    </td>
+                </tr>
+            `;
         }
     }
 
-    function renderComparisonColumn(container, products, platform) {
-        container.innerHTML = '';
-        if (!products || products.length === 0) {
-            renderEmptyColumn(container, `کالایی در ${platform === 'snapp' ? 'اسنپ اکسپرس' : 'اکالا'} یافت نشد`);
+    function renderComparisonTable(items) {
+        if (!competitorMasterTableBody) return;
+        competitorMasterTableBody.innerHTML = '';
+
+        if (items.length === 0) {
+            competitorMasterTableBody.innerHTML = `
+                <tr>
+                    <td colspan="10" style="text-align: center; color: var(--color-text-muted); padding: 3rem;">
+                        <div style="font-size: 2.2rem; margin-bottom: 0.5rem;">🔍</div>
+                        <p style="font-weight: 700; font-size: 1rem; color: #fff; margin-bottom: 0.25rem;">کالای تطبیق‌یافته‌ای با فیلترهای انتخابی یافت نشد</p>
+                        <p style="font-size: 0.85rem;">می‌توانید با ورود به ماژول «موتور تطبیق هوشمند»، کالاهای جدید را ارزیابی و به رقبا متصل نمایید.</p>
+                    </td>
+                </tr>
+            `;
             return;
         }
 
-        products.forEach(item => {
-            const card = document.createElement('div');
-            card.className = 'competitor-card';
+        const startIndex = (compState.page - 1) * (compState.limit > 0 ? compState.limit : 0);
 
-            const discountBadge = item.discount_percentage > 0 
-                ? `<span class="discount-badge">${item.discount_percentage}٪ تخفیف</span>` 
+        items.forEach((item, idx) => {
+            const tr = document.createElement('tr');
+            const rowNum = (startIndex + idx + 1).toLocaleString('fa-IR');
+
+            // Competitor Code Badges
+            const compCodes = [];
+            if (item.snap_product_code) {
+                compCodes.push(`
+                    <span class="competitor-id-code code-badge-snapp" style="color: #FF8B88; border-color: rgba(255,102,99,0.35); cursor: pointer;" title="مشاهده مشخصات و جزئیات کالا در اسنپ">
+                        <img src="assests/website-snap.png" class="badge-icon-img" alt="Snapp">
+                        <span>${escapeHtml(item.snap_product_code)}</span>
+                    </span>
+                `);
+            }
+            if (item.okala_product_code) {
+                compCodes.push(`
+                    <span class="competitor-id-code code-badge-okala" style="color: #FF70E0; border-color: rgba(255,46,204,0.35); cursor: pointer;" title="مشاهده مشخصات و جزئیات کالا در اکالا">
+                        <img src="assests/store-okala.png" class="badge-icon-img" alt="Okala">
+                        <span>${escapeHtml(item.okala_product_code)}</span>
+                    </span>
+                `);
+            }
+            const compCodesHtml = compCodes.length > 0 ? `<div class="competitor-codes-flex">${compCodes.join('')}</div>` : '<span style="color: var(--color-text-muted);">—</span>';
+
+            // Our Prices
+            const ourConsumerFormatted = item.consumer_price > 0 ? formatPrice(item.consumer_price) : null;
+            const ourSaleFormatted = formatPrice(item.company_price);
+            const ourDiscountHtml = item.our_discount_percent > 0
+                ? `<span class="discount-pill pill-our" title="درصد تخفیف ما از قیمت مصرف‌کننده">${item.our_discount_percent}٪ تخفیف</span>`
+                : `<span style="color: var(--color-text-muted); font-size: 0.8rem;">بدون تخفیف</span>`;
+
+            // Snapp Prices
+            let snappHtml = '';
+            if (item.snap_product_code) {
+                if (item.snapp_price !== null && item.snapp_price > 0) {
+                    const origPriceHtml = (item.snapp_orig_price && item.snapp_orig_price > item.snapp_price)
+                        ? `<span class="orig-strikethrough">${formatPrice(item.snapp_orig_price)}</span>`
+                        : '';
+                    const discPill = item.snapp_discount_percent > 0
+                        ? `<span class="discount-pill pill-snapp">${item.snapp_discount_percent}٪ تخفیف</span>`
+                        : '';
+                    snappHtml = `
+                        <div class="price-cell-box">
+                            ${origPriceHtml}
+                            <span class="final-price-strong snapp-price">${formatPrice(item.snapp_price)}</span>
+                            ${discPill}
+                        </div>
+                    `;
+                } else {
+                    snappHtml = `<span style="color: var(--color-text-muted); font-size: 0.8rem;">آماده استعلام</span>`;
+                }
+            } else {
+                snappHtml = `<span style="color: rgba(255,255,255,0.25); font-size: 0.8rem;">تطبیق نشده</span>`;
+            }
+
+            // Okala Prices
+            let okalaHtml = '';
+            if (item.okala_product_code) {
+                if (item.okala_price !== null && item.okala_price > 0) {
+                    const origPriceHtml = (item.okala_orig_price && item.okala_orig_price > item.okala_price)
+                        ? `<span class="orig-strikethrough">${formatPrice(item.okala_orig_price)}</span>`
+                        : '';
+                    const discPill = item.okala_discount_percent > 0
+                        ? `<span class="discount-pill pill-okala">${item.okala_discount_percent}٪ تخفیف</span>`
+                        : '';
+                    okalaHtml = `
+                        <div class="price-cell-box">
+                            ${origPriceHtml}
+                            <span class="final-price-strong okala-price">${formatPrice(item.okala_price)}</span>
+                            ${discPill}
+                        </div>
+                    `;
+                } else {
+                    okalaHtml = `<span style="color: var(--color-text-muted); font-size: 0.8rem;">آماده استعلام</span>`;
+                }
+            } else {
+                okalaHtml = `<span style="color: rgba(255,255,255,0.25); font-size: 0.8rem;">تطبیق نشده</span>`;
+            }
+
+            // Competitive Status
+            let statusBadgeClass = 'untracked';
+            let statusIcon = 'ℹ️';
+            if (item.competitor_status_key === 'overpriced') {
+                statusBadgeClass = 'overpriced';
+                statusIcon = '🔴';
+            } else if (item.competitor_status_key === 'underpriced') {
+                statusBadgeClass = 'underpriced';
+                statusIcon = '🟢';
+            } else if (item.competitor_status_key === 'parity') {
+                statusBadgeClass = 'parity';
+                statusIcon = '🟡';
+            }
+
+            const diffText = (item.price_diff_amount !== 0 && item.competitor_status_key !== 'untracked' && item.competitor_status_key !== 'ready_for_check')
+                ? `<div style="font-size: 0.72rem; color: var(--color-text-muted); margin-top: 0.2rem;">اختلاف: ${Math.abs(item.price_diff_pct)}٪ (${formatPrice(Math.abs(item.price_diff_amount))})</div>`
                 : '';
 
-            const stockText = item.stock_count !== null 
-                ? (item.stock_count > 0 ? `موجودی: ${item.stock_count} عدد` : 'ناموجود') 
-                : 'موجود';
-
-            const imageHtml = item.image
-                ? `<img src="${escapeHtml(item.image)}" alt="${escapeHtml(item.title || '')}" loading="lazy" onerror="this.onerror=null; this.parentElement.innerHTML='<span class=\'no-img\'>📦</span>';">`
-                : `<span class="no-img">📦</span>`;
-
-            card.innerHTML = `
-                <div class="card-image-box">
-                    ${imageHtml}
-                </div>
-                <div class="card-content">
-                    <div>
-                        <div class="card-header-row">
-                            <span class="card-id-tag">کد: ${escapeHtml(item.id || '—')}</span>
-                            <span class="stock-badge">${stockText}</span>
-                        </div>
-                        <h4 class="card-title">${escapeHtml(item.title || 'بدون عنوان')}</h4>
+            tr.innerHTML = `
+                <td style="color: var(--color-text-muted); font-weight: 700;">${rowNum}</td>
+                <td>
+                    <span class="badge-code">${escapeHtml(item.my_product_code)}</span>
+                    ${item.barcode && item.barcode !== '—' ? `<div style="font-size: 0.75rem; color: var(--color-text-muted); margin-top: 0.2rem; direction: ltr; text-align: right;">${escapeHtml(item.barcode)}</div>` : ''}
+                </td>
+                <td style="white-space: normal; min-width: 200px;">
+                    <div style="font-weight: 800; color: #fff; line-height: 1.4;">${escapeHtml(item.product_name)}</div>
+                    <div style="display: flex; gap: 0.4rem; font-size: 0.75rem; color: var(--color-text-muted); margin-top: 0.25rem;">
+                        <span>برند: <strong>${escapeHtml(item.brand_name || '—')}</strong></span>
+                        <span>•</span>
+                        <span>گروه: <strong>${escapeHtml(item.category_name || 'عمومی')}</strong></span>
                     </div>
-                    <div class="card-pricing-row">
-                        <div class="price-container">
-                            ${item.price > item.discounted_price ? `<span class="original-price">${formatPrice(item.price)}</span>` : ''}
-                            <span class="final-price">${formatPrice(item.discounted_price)}</span>
-                        </div>
-                        ${discountBadge}
+                </td>
+                <td>${compCodesHtml}</td>
+                <td>
+                    <div class="price-cell-box">
+                        ${ourConsumerFormatted ? `<span class="orig-strikethrough" title="قیمت مصرف‌کننده (MRP)">${ourConsumerFormatted}</span>` : ''}
+                        <span class="final-price-strong our-price" title="قیمت فروش شرکت">${ourSaleFormatted}</span>
                     </div>
-                </div>
+                </td>
+                <td>${ourDiscountHtml}</td>
+                <td>${snappHtml}</td>
+                <td>${okalaHtml}</td>
+                <td>
+                    <span class="status-pill-comp ${statusBadgeClass}">
+                        <span>${statusIcon}</span>
+                        <span>${escapeHtml(item.competitor_status_label)}</span>
+                    </span>
+                    ${diffText}
+                </td>
+                <td>
+                    <div class="row-actions-flex">
+                        <button class="btn-refresh-row btn-row-refresh" title="استعلام زنده آخرین قیمت‌ها از اسنپ و اکالا" data-code="${escapeHtml(item.my_product_code)}">
+                            <img src="assests/update.png" alt="بروزرسانی" class="btn-icon-img">
+                        </button>
+                        ${item.snap_product_code ? `
+                        <button class="btn-action-table btn-query-snapp btn-row-snapp" title="مشاهده جزئیات و مشخصات کالای تطبیق‌یافته در اسنپ اکسپرس">
+                            <img src="assests/website-snap.png" alt="اسنپ" class="btn-icon-img">
+                            <span>اسنپ</span>
+                        </button>` : ''}
+                        ${item.okala_product_code ? `
+                        <button class="btn-action-table btn-query-okala btn-row-okala" title="مشاهده جزئیات و مشخصات کالای تطبیق‌یافته در اکالا">
+                            <img src="assests/store-okala.png" alt="اکالا" class="btn-icon-img">
+                            <span>اکالا</span>
+                        </button>` : ''}
+                    </div>
+                </td>
             `;
-            container.appendChild(card);
+
+            // Bind Actions
+            const refreshBtn = tr.querySelector('.btn-row-refresh');
+            if (refreshBtn) {
+                refreshBtn.addEventListener('click', async () => {
+                    refreshBtn.classList.add('spinning');
+                    try {
+                        const res = await fetch('api/index.php?route=refresh-competitor-price', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ my_product_code: item.my_product_code })
+                        });
+                        const resData = await res.json();
+                        if (resData.status === 'success') {
+                            showToast(`قیمت‌های زنده «${item.product_name.substring(0, 25)}...» بروزرسانی شد`, 'success');
+                            loadComparisonTable();
+                        } else {
+                            showToast(resData.message || 'خطا در استعلام زنده', 'error');
+                        }
+                    } catch (e) {
+                        showToast('خطا در ارتباط با سرور', 'error');
+                    } finally {
+                        refreshBtn.classList.remove('spinning');
+                    }
+                });
+            }
+
+            const snappBtn = tr.querySelector('.btn-row-snapp');
+            if (snappBtn) {
+                snappBtn.addEventListener('click', () => {
+                    openCompetitorDetailModal(item, 'snapp');
+                });
+            }
+
+            const okalaBtn = tr.querySelector('.btn-row-okala');
+            if (okalaBtn) {
+                okalaBtn.addEventListener('click', () => {
+                    openCompetitorDetailModal(item, 'okala');
+                });
+            }
+
+            const snappBadge = tr.querySelector('.code-badge-snapp');
+            if (snappBadge) {
+                snappBadge.addEventListener('click', () => {
+                    openCompetitorDetailModal(item, 'snapp');
+                });
+            }
+
+            const okalaBadge = tr.querySelector('.code-badge-okala');
+            if (okalaBadge) {
+                okalaBadge.addEventListener('click', () => {
+                    openCompetitorDetailModal(item, 'okala');
+                });
+            }
+
+            competitorMasterTableBody.appendChild(tr);
         });
     }
 
-    function renderEmptyColumn(container, message) {
-        container.innerHTML = `
-            <div class="state-empty">
-                <span class="icon">🔍</span>
-                <p>${escapeHtml(message)}</p>
-            </div>
-        `;
+    function renderCompPagination() {
+        if (!compPaginationInfo || !compPageNumbers) return;
+
+        if (compState.total === 0 || compState.limit === 0) {
+            compPaginationInfo.textContent = `نمایش ${compState.total.toLocaleString('fa-IR')} کالا`;
+            if (compPrevPageBtn) compPrevPageBtn.disabled = true;
+            if (compNextPageBtn) compNextPageBtn.disabled = true;
+            compPageNumbers.innerHTML = '';
+            return;
+        }
+
+        const start = ((compState.page - 1) * compState.limit) + 1;
+        const end = Math.min(compState.page * compState.limit, compState.total);
+        compPaginationInfo.textContent = `نمایش ${start.toLocaleString('fa-IR')} تا ${end.toLocaleString('fa-IR')} از ${compState.total.toLocaleString('fa-IR')} کالا`;
+
+        if (compPrevPageBtn) compPrevPageBtn.disabled = (compState.page <= 1);
+        if (compNextPageBtn) compNextPageBtn.disabled = (compState.page >= compState.totalPages);
+
+        compPageNumbers.innerHTML = '';
+        const pagesToRender = [];
+        const current = compState.page;
+        const total = compState.totalPages;
+
+        if (total <= 7) {
+            for (let i = 1; i <= total; i++) pagesToRender.push(i);
+        } else {
+            pagesToRender.push(1);
+            if (current > 3) pagesToRender.push('...');
+            const startRange = Math.max(2, current - 1);
+            const endRange = Math.min(total - 1, current + 1);
+            for (let i = startRange; i <= endRange; i++) pagesToRender.push(i);
+            if (current < total - 2) pagesToRender.push('...');
+            pagesToRender.push(total);
+        }
+
+        pagesToRender.forEach(p => {
+            if (p === '...') {
+                const dots = document.createElement('span');
+                dots.className = 'pagination-ellipsis';
+                dots.textContent = '...';
+                compPageNumbers.appendChild(dots);
+            } else {
+                const btn = document.createElement('button');
+                btn.className = 'page-num-btn' + (p === current ? ' active' : '');
+                btn.textContent = p.toLocaleString('fa-IR');
+                btn.addEventListener('click', () => {
+                    compState.page = p;
+                    loadComparisonTable();
+                    scrollToCompTableTop();
+                });
+                compPageNumbers.appendChild(btn);
+            }
+        });
+    }
+
+    // ==========================================
+    // 6.5 COMPETITOR PRODUCT DETAIL MODAL CONTROLLER
+    // ==========================================
+    const competitorDetailModal = document.getElementById('competitorDetailModal');
+    const closeCdmModalBtn = document.getElementById('closeCdmModalBtn');
+    const cdmCloseBtn = document.getElementById('cdmCloseBtn');
+    const cdmRefreshBtn = document.getElementById('cdmRefreshBtn');
+    const cdmHeader = document.getElementById('cdmHeader');
+    const cdmPlatformLogo = document.getElementById('cdmPlatformLogo');
+    const cdmPlatformTitle = document.getElementById('cdmPlatformTitle');
+    const cdmPlatformSubtitle = document.getElementById('cdmPlatformSubtitle');
+    const cdmProductImage = document.getElementById('cdmProductImage');
+    const cdmPlatformBadge = document.getElementById('cdmPlatformBadge');
+    const cdmCompetitorCode = document.getElementById('cdmCompetitorCode');
+    const cdmProductTitle = document.getElementById('cdmProductTitle');
+    const cdmInternalName = document.getElementById('cdmInternalName');
+    const cdmInternalCode = document.getElementById('cdmInternalCode');
+    const cdmInternalBrand = document.getElementById('cdmInternalBrand');
+    const cdmInternalCategory = document.getElementById('cdmInternalCategory');
+    const cdmInternalBarcodeWrapper = document.getElementById('cdmInternalBarcodeWrapper');
+    const cdmInternalBarcode = document.getElementById('cdmInternalBarcode');
+    const cdmCompPriceBox = document.getElementById('cdmCompPriceBox');
+    const cdmCompPriceHeader = document.getElementById('cdmCompPriceHeader');
+    const cdmCompOrigPrice = document.getElementById('cdmCompOrigPrice');
+    const cdmCompFinalPrice = document.getElementById('cdmCompFinalPrice');
+    const cdmCompDiscountTag = document.getElementById('cdmCompDiscountTag');
+    const cdmOurConsumerPrice = document.getElementById('cdmOurConsumerPrice');
+    const cdmOurSalePrice = document.getElementById('cdmOurSalePrice');
+    const cdmOurDiscountTag = document.getElementById('cdmOurDiscountTag');
+    const cdmDiffBanner = document.getElementById('cdmDiffBanner');
+    const cdmDiffStatus = document.getElementById('cdmDiffStatus');
+    const cdmDiffDesc = document.getElementById('cdmDiffDesc');
+    const cdmUpdatedAt = document.getElementById('cdmUpdatedAt');
+
+    let activeModalItem = null;
+    let activeModalPlatform = null;
+
+    function openCompetitorDetailModal(item, platform) {
+        if (!competitorDetailModal || !item) return;
+        activeModalItem = item;
+        activeModalPlatform = platform;
+
+        const isSnapp = (platform === 'snapp');
+        const platformName = isSnapp ? 'اسنپ اکسپرس' : 'اکالا (افق کوروش)';
+        const logoSrc = isSnapp ? 'assests/website-snap.png' : 'assests/store-okala.png';
+        const compCode = isSnapp ? item.snap_product_code : item.okala_product_code;
+        const compTitle = isSnapp ? (item.snapp_title || item.product_name) : (item.okala_title || item.product_name);
+        const compPrice = isSnapp ? item.snapp_price : item.okala_price;
+        const compOrigPrice = isSnapp ? item.snapp_orig_price : item.okala_orig_price;
+        const compDiscPct = isSnapp ? (item.snapp_discount_percent || 0) : (item.okala_discount_percent || 0);
+        const compImage = isSnapp ? item.snapp_image : item.okala_image;
+        const compUpdatedAt = isSnapp ? item.snapp_updated_at : item.okala_updated_at;
+
+        // Theme and headers
+        if (cdmHeader) cdmHeader.className = `modal-header ${isSnapp ? 'platform-snapp' : 'platform-okala'}`;
+        if (cdmPlatformLogo) cdmPlatformLogo.src = logoSrc;
+        if (cdmPlatformTitle) cdmPlatformTitle.textContent = `جزئیات کالای تطبیق‌یافته در ${platformName}`;
+        if (cdmPlatformSubtitle) cdmPlatformSubtitle.textContent = `مشاهده مشخصات و قیمت‌های ذخیره‌شده کالا در سامانه ${platformName}`;
+
+        // Image & Code
+        if (cdmProductImage) {
+            cdmProductImage.src = compImage || logoSrc;
+            cdmProductImage.onerror = () => { cdmProductImage.src = logoSrc; };
+        }
+
+        if (cdmPlatformBadge) {
+            cdmPlatformBadge.className = `cdm-platform-badge ${isSnapp ? 'snapp' : 'okala'}`;
+            cdmPlatformBadge.textContent = platformName;
+        }
+        if (cdmCompetitorCode) cdmCompetitorCode.textContent = compCode || '—';
+
+        // Titles & Internal Specs
+        if (cdmProductTitle) cdmProductTitle.textContent = compTitle || item.product_name;
+        if (cdmInternalName) cdmInternalName.textContent = item.product_name;
+        if (cdmInternalCode) cdmInternalCode.textContent = item.my_product_code;
+        if (cdmInternalBrand) cdmInternalBrand.textContent = item.brand_name || '—';
+        if (cdmInternalCategory) cdmInternalCategory.textContent = item.category_name || 'عمومی';
+        if (cdmInternalBarcodeWrapper && cdmInternalBarcode) {
+            if (item.barcode && item.barcode !== '—') {
+                cdmInternalBarcodeWrapper.style.display = 'inline';
+                cdmInternalBarcode.textContent = item.barcode;
+            } else {
+                cdmInternalBarcodeWrapper.style.display = 'none';
+            }
+        }
+
+        // Competitor Pricing Box
+        if (cdmCompPriceBox) cdmCompPriceBox.className = `cdm-price-box cdm-box-competitor ${isSnapp ? 'snapp-theme' : 'okala-theme'}`;
+        if (cdmCompPriceHeader) cdmCompPriceHeader.textContent = `قیمت فروش در ${platformName}`;
+        if (cdmCompOrigPrice) {
+            if (compOrigPrice && compPrice && compOrigPrice > compPrice) {
+                cdmCompOrigPrice.textContent = formatPrice(compOrigPrice);
+                cdmCompOrigPrice.style.display = 'block';
+            } else {
+                cdmCompOrigPrice.style.display = 'none';
+            }
+        }
+
+        if (cdmCompFinalPrice) {
+            if (compPrice && compPrice > 0) {
+                cdmCompFinalPrice.textContent = formatPrice(compPrice);
+            } else {
+                cdmCompFinalPrice.textContent = 'آماده استعلام زنده';
+            }
+        }
+
+        if (cdmCompDiscountTag) {
+            if (compDiscPct > 0) {
+                cdmCompDiscountTag.className = 'cdm-discount-tag has-discount';
+                cdmCompDiscountTag.textContent = `${compDiscPct}٪ تخفیف رقیب`;
+                cdmCompDiscountTag.style.display = 'inline-block';
+            } else {
+                cdmCompDiscountTag.className = 'cdm-discount-tag';
+                cdmCompDiscountTag.textContent = 'بدون تخفیف';
+                cdmCompDiscountTag.style.display = 'inline-block';
+            }
+        }
+
+        // Our Pricing Box
+        if (cdmOurConsumerPrice) {
+            if (item.consumer_price && item.consumer_price > item.company_price) {
+                cdmOurConsumerPrice.textContent = formatPrice(item.consumer_price);
+                cdmOurConsumerPrice.style.display = 'block';
+            } else {
+                cdmOurConsumerPrice.style.display = 'none';
+            }
+        }
+        if (cdmOurSalePrice) cdmOurSalePrice.textContent = formatPrice(item.company_price);
+        if (cdmOurDiscountTag) {
+            if (item.our_discount_percent > 0) {
+                cdmOurDiscountTag.className = 'cdm-discount-tag has-discount';
+                cdmOurDiscountTag.textContent = `${item.our_discount_percent}٪ تخفیف شرکت ما`;
+                cdmOurDiscountTag.style.display = 'inline-block';
+            } else {
+                cdmOurDiscountTag.className = 'cdm-discount-tag';
+                cdmOurDiscountTag.textContent = 'بدون تخفیف ما';
+                cdmOurDiscountTag.style.display = 'inline-block';
+            }
+        }
+
+        // Difference & Analysis Banner
+        if (cdmDiffBanner && cdmDiffStatus && cdmDiffDesc) {
+            if (compPrice && compPrice > 0 && item.company_price > 0) {
+                const diffAmount = item.company_price - compPrice;
+                const diffPct = Math.round(((item.company_price - compPrice) / compPrice) * 100);
+                if (diffPct < -2) {
+                    cdmDiffBanner.className = 'cdm-diff-banner underpriced';
+                    cdmDiffStatus.textContent = `🟢 شرکت ما ${Math.abs(diffPct)}٪ ارزان‌تر از ${platformName} است`;
+                    cdmDiffDesc.textContent = `اختلاف قیمت: ${formatPrice(Math.abs(diffAmount))} به نفع شرکت ما`;
+                } else if (diffPct > 2) {
+                    cdmDiffBanner.className = 'cdm-diff-banner overpriced';
+                    cdmDiffStatus.textContent = `🔴 شرکت ما ${diffPct}٪ گران‌تر از ${platformName} است`;
+                    cdmDiffDesc.textContent = `اختلاف قیمت: ${formatPrice(diffAmount)} بالاتر از رقیب`;
+                } else {
+                    cdmDiffBanner.className = 'cdm-diff-banner parity';
+                    cdmDiffStatus.textContent = `🟡 قیمت شرکت ما با ${platformName} در یک سطح (هم‌قیمت) است`;
+                    cdmDiffDesc.textContent = 'تطابق کامل قیمتی با رقیب';
+                }
+            } else {
+                cdmDiffBanner.className = 'cdm-diff-banner parity';
+                cdmDiffStatus.textContent = 'ℹ️ اطلاعات قیمت جهت تحلیل آماده استعلام است';
+                cdmDiffDesc.textContent = 'برای دریافت آنی قیمت دکمه استعلام زنده را بزنید';
+            }
+        }
+
+        // Updated At
+        if (cdmUpdatedAt) cdmUpdatedAt.textContent = compUpdatedAt || item.mapping_updated_at || 'همگام‌سازی اولیه';
+
+        // Show Modal with Animation
+        competitorDetailModal.style.display = 'flex';
+        requestAnimationFrame(() => {
+            competitorDetailModal.classList.add('active');
+        });
+    }
+
+    function closeCompetitorDetailModal() {
+        if (!competitorDetailModal) return;
+        competitorDetailModal.classList.remove('active');
+        setTimeout(() => {
+            competitorDetailModal.style.display = 'none';
+        }, 200);
+    }
+
+    if (closeCdmModalBtn) closeCdmModalBtn.addEventListener('click', closeCompetitorDetailModal);
+    if (cdmCloseBtn) cdmCloseBtn.addEventListener('click', closeCompetitorDetailModal);
+    if (competitorDetailModal) {
+        competitorDetailModal.addEventListener('click', (e) => {
+            if (e.target === competitorDetailModal) closeCompetitorDetailModal();
+        });
+    }
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && competitorDetailModal && competitorDetailModal.classList.contains('active')) {
+            closeCompetitorDetailModal();
+        }
+    });
+
+    if (cdmRefreshBtn) {
+        cdmRefreshBtn.addEventListener('click', async () => {
+            if (!activeModalItem) return;
+            cdmRefreshBtn.classList.add('spinning');
+            cdmRefreshBtn.disabled = true;
+            try {
+                const res = await fetch('api/index.php?route=refresh-competitor-price', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ my_product_code: activeModalItem.my_product_code })
+                });
+                const resData = await res.json();
+                if (resData.status === 'success') {
+                    showToast('قیمت‌های زنده با موفقیت بروزرسانی شدند', 'success');
+                    // Reload comparison table and update current modal with updated item
+                    const refetch = await fetch(`api/index.php?route=matched-products&search=${encodeURIComponent(activeModalItem.my_product_code)}&limit=1`);
+                    const refetchData = await refetch.json();
+                    if (refetchData.status === 'success' && refetchData.data && refetchData.data.length > 0) {
+                        openCompetitorDetailModal(refetchData.data[0], activeModalPlatform);
+                    }
+                    loadComparisonTable();
+                } else {
+                    showToast(resData.message || 'خطا در استعلام زنده', 'error');
+                }
+            } catch (e) {
+                showToast('خطا در ارتباط با سرور', 'error');
+            } finally {
+                cdmRefreshBtn.classList.remove('spinning');
+                cdmRefreshBtn.disabled = false;
+            }
+        });
     }
 
     // ==========================================
@@ -933,7 +1445,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     document.addEventListener('click', (e) => {
-        if (matcherSearchInput && matcherAutocompleteDropdown && 
+        if (matcherSearchInput && matcherAutocompleteDropdown &&
             !matcherSearchInput.contains(e.target) && !matcherAutocompleteDropdown.contains(e.target)) {
             hideMatcherAutocomplete();
         }
@@ -1111,12 +1623,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 badgeIcon = '⚠️';
             }
 
-            const discountBadge = cand.discount_percentage > 0 
-                ? `<span class="discount-badge">${cand.discount_percentage}٪ تخفیف</span>` 
+            const discountBadge = cand.discount_percentage > 0
+                ? `<span class="discount-badge">${cand.discount_percentage}٪ تخفیف</span>`
                 : '';
 
-            const stockText = cand.stock_count !== null 
-                ? (cand.stock_count > 0 ? `موجودی: ${cand.stock_count}` : 'ناموجود') 
+            const stockText = cand.stock_count !== null
+                ? (cand.stock_count > 0 ? `موجودی: ${cand.stock_count}` : 'ناموجود')
                 : 'موجود';
 
             const imageHtml = cand.image
@@ -1178,7 +1690,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function openScoreModal(candidate) {
         currentModalCandidate = candidate;
         modalCandidateTitle.textContent = candidate.title || 'کالای کاندید';
-        
+
         const score = candidate.match_score || 0;
         let badgeFa = candidate.match_status_fa || '';
         modalFinalScoreBadge.textContent = `${score}٪ ${badgeFa}`;
@@ -1190,7 +1702,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         const bd = candidate.score_breakdown || {};
-        
+
         // 1. Text
         const textVal = bd.text_score ?? 0;
         sbTextScore.textContent = `${textVal}٪`;
@@ -1246,6 +1758,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const payload = {
             my_product_code: currentSelectedProduct.my_product_code,
+            platform: platform,
+            candidate: {
+                title: candidate.title || '',
+                price: candidate.price || 0,
+                discounted_price: candidate.discounted_price || 0,
+                discount_percentage: candidate.discount_percentage || 0,
+                match_score: candidate.match_score || 100
+            }
         };
 
         if (platform === 'snapp') {
@@ -1271,6 +1791,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (platform === 'snapp' && mspSnapMapped) mspSnapMapped.textContent = candidate.id;
                 if (platform === 'okala' && mspOkalaMapped) mspOkalaMapped.textContent = candidate.id;
                 loadInternalCatalog();
+                compState.categoriesPopulated = false;
+                loadComparisonTable();
             } else {
                 showToast(data.message || 'خطا در ذخیره‌سازی نگاشت', 'error');
             }
@@ -1610,7 +2132,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    window.filterAnalyticsByBrand = function(brandName) {
+    window.filterAnalyticsByBrand = function (brandName) {
         analyticsState.brand = brandName;
         const brandSelect = document.getElementById('analyticsBrandFilter');
         if (brandSelect) brandSelect.value = brandName;
@@ -1764,7 +2286,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // Window global to open drawer from HTML onclick
-    window.openDrawerByCode = function(code) {
+    window.openDrawerByCode = function (code) {
         const item = analyticsState.itemsCache.get(String(code));
         if (item) {
             renderItem360Drawer(item);
@@ -1806,7 +2328,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const buyP = (b.buy_price / totalSale) * 100;
         const logP = (b.logistics_fee / totalSale) * 100;
         const hldP = (b.holding_fee / totalSale) * 100;
-        const hqP  = (b.hq_cost / totalSale) * 100;
+        const hqP = (b.hq_cost / totalSale) * 100;
         const vatP = (b.vat_amount / totalSale) * 100;
         const profP = Math.max(0, (b.net_profit_toman / totalSale) * 100);
 

@@ -2,13 +2,18 @@
 declare(strict_types=1);
 
 // Set JSON and CORS response headers
-header('Content-Type: application/json; charset=utf-8');
-header('Access-Control-Allow-Origin: *');
-header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With');
+if (!headers_sent()) {
+    header('Content-Type: application/json; charset=utf-8');
+    header('Access-Control-Allow-Origin: *');
+    header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
+    header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With');
+}
 
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-    http_response_code(200);
+$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+if ($method === 'OPTIONS') {
+    if (!headers_sent()) {
+        http_response_code(200);
+    }
     exit;
 }
 
@@ -29,7 +34,6 @@ if (file_exists($envFile)) {
 }
 
 $route = $_GET['route'] ?? $_POST['route'] ?? 'health';
-$method = $_SERVER['REQUEST_METHOD'];
 
 // Parse incoming JSON body for POST requests if provided
 $requestData = [];
@@ -286,6 +290,173 @@ try {
             break;
 
         // ==========================================
+        // Route: matched-products (Phase 2/Comparison Table)
+        // ==========================================
+        case 'matched-products':
+            $search        = trim((string) ($_GET['search'] ?? $requestData['search'] ?? ''));
+            $mappingFilter = trim((string) ($_GET['mapping_filter'] ?? $requestData['mapping_filter'] ?? 'all'));
+            $category      = trim((string) ($_GET['category'] ?? $requestData['category'] ?? ''));
+            $brand         = trim((string) ($_GET['brand'] ?? $requestData['brand'] ?? ''));
+            $status        = trim((string) ($_GET['status'] ?? $requestData['status'] ?? 'all'));
+            $sortBy        = trim((string) ($_GET['sort_by'] ?? $requestData['sort_by'] ?? 'mapping_updated_at'));
+            $sortDir       = trim((string) ($_GET['sort_dir'] ?? $requestData['sort_dir'] ?? 'desc'));
+            $page          = max(1, (int) ($_GET['page'] ?? $requestData['page'] ?? 1));
+            $limit         = isset($_GET['limit']) || isset($requestData['limit']) ? (int) ($_GET['limit'] ?? $requestData['limit']) : 50;
+
+            $allMatched = $dataStore->getMatchedProductsDetailed(
+                $search,
+                $mappingFilter,
+                $category,
+                $brand,
+                $status,
+                $sortBy,
+                $sortDir
+            );
+
+            // Extract unique categories and brands for dropdown filters
+            $rawAll = $dataStore->getMatchedProductsDetailed('', 'all', '', '', 'all', 'product_name', 'asc');
+            $categoriesSet = [];
+            $brandsSet = [];
+            $stats = [
+                'total_matched'     => count($rawAll),
+                'snapp_matched'     => 0,
+                'okala_matched'     => 0,
+                'both_matched'      => 0,
+                'overpriced_count'  => 0,
+                'underpriced_count' => 0,
+                'parity_count'      => 0,
+            ];
+
+            foreach ($rawAll as $item) {
+                if (!empty($item['category_name']) && $item['category_name'] !== 'عمومی') {
+                    $categoriesSet[$item['category_name']] = true;
+                }
+                if (!empty($item['brand_name']) && $item['brand_name'] !== '—') {
+                    $brandsSet[$item['brand_name']] = true;
+                }
+                if (!empty($item['snap_product_code'])) $stats['snapp_matched']++;
+                if (!empty($item['okala_product_code'])) $stats['okala_matched']++;
+                if (!empty($item['snap_product_code']) && !empty($item['okala_product_code'])) $stats['both_matched']++;
+                if ($item['competitor_status_key'] === 'overpriced') $stats['overpriced_count']++;
+                if ($item['competitor_status_key'] === 'underpriced') $stats['underpriced_count']++;
+                if ($item['competitor_status_key'] === 'parity') $stats['parity_count']++;
+            }
+
+            $total = count($allMatched);
+            $totalPages = $limit > 0 ? (int) ceil($total / $limit) : 1;
+            $offset = ($page - 1) * ($limit > 0 ? $limit : $total);
+            $pageData = ($limit > 0) ? array_slice($allMatched, $offset, $limit) : $allMatched;
+
+            echo json_encode([
+                'status'      => 'success',
+                'stats'       => $stats,
+                'categories'  => array_values(array_keys($categoriesSet)),
+                'brands'      => array_values(array_keys($brandsSet)),
+                'total'       => $total,
+                'page'        => $page,
+                'limit'       => $limit,
+                'total_pages' => $totalPages,
+                'count'       => count($pageData),
+                'data'        => $pageData
+            ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+            break;
+
+        // ==========================================
+        // Route: refresh-competitor-price (Live Price Re-fetch)
+        // ==========================================
+        case 'refresh-competitor-price':
+            $myProductCode = (string) ($requestData['my_product_code'] ?? $_GET['my_product_code'] ?? '');
+            if ($myProductCode === '') {
+                echo json_encode(['status' => 'error', 'message' => 'my_product_code is required'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+
+            $prod = $dataStore->getProductByCode($myProductCode);
+            if (!$prod) {
+                echo json_encode(['status' => 'error', 'message' => 'Product not found'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+
+            $searchTerm = Matcher::generateSearchQuery($prod['product_name'], $prod['brand_name'] ?? null);
+            $snappClient = new SnappExpressAPIClient();
+            $okalaClient = new OkalaAPIClient();
+
+            $updatedSnapp = null;
+            $updatedOkala = null;
+
+            // Fetch live candidate from Snapp
+            try {
+                $rawSnapp = $snappClient->search($searchTerm, null, null, 10);
+                $snappCandidates = Matcher::evaluateCandidates($prod, $rawSnapp);
+                if (!empty($snappCandidates)) {
+                    $best = $snappCandidates[0];
+                    $dataStore->recordPriceHistory([
+                        'run_id'                         => 'live_refresh_' . time(),
+                        'my_product_code'                => $myProductCode,
+                        'query_text'                     => $searchTerm,
+                        'company_price'                  => (float) $prod['company_price'],
+                        'platform'                       => 'snapp',
+                        'competitor_product_id'          => (string) $best['id'],
+                        'competitor_title'               => $best['title'] ?? null,
+                        'competitor_price'               => (float) ($best['price'] ?? 0),
+                        'competitor_discounted_price'    => (float) ($best['discounted_price'] ?? 0),
+                        'competitor_discount_percentage' => (int) ($best['discount_percentage'] ?? 0),
+                        'price_diff_amount'              => (float) ($prod['company_price'] - $best['discounted_price']),
+                        'price_diff_pct'                 => (float) ((($prod['company_price'] - $best['discounted_price']) / max(1, $best['discounted_price'])) * 100),
+                        'match_score'                    => (float) ($best['match_score'] ?? 100),
+                        'match_status'                   => 'بروزرسانی زنده',
+                        'category'                       => $prod['category_name'] ?? 'عمومی',
+                        'competitor_image'               => $best['image'] ?? null,
+                    ]);
+                    $updatedSnapp = $best;
+                }
+            } catch (Throwable $e) {
+                error_log("Refresh Snapp Error: " . $e->getMessage());
+            }
+
+            // Fetch live candidate from Okala
+            try {
+                $rawOkala = $okalaClient->search($searchTerm, 10);
+                $okalaCandidates = Matcher::evaluateCandidates($prod, $rawOkala);
+                if (!empty($okalaCandidates)) {
+                    $best = $okalaCandidates[0];
+                    $dataStore->recordPriceHistory([
+                        'run_id'                         => 'live_refresh_' . time(),
+                        'my_product_code'                => $myProductCode,
+                        'query_text'                     => $searchTerm,
+                        'company_price'                  => (float) $prod['company_price'],
+                        'platform'                       => 'okala',
+                        'competitor_product_id'          => (string) $best['id'],
+                        'competitor_title'               => $best['title'] ?? null,
+                        'competitor_price'               => (float) ($best['price'] ?? 0),
+                        'competitor_discounted_price'    => (float) ($best['discounted_price'] ?? 0),
+                        'competitor_discount_percentage' => (int) ($best['discount_percentage'] ?? 0),
+                        'price_diff_amount'              => (float) ($prod['company_price'] - $best['discounted_price']),
+                        'price_diff_pct'                 => (float) ((($prod['company_price'] - $best['discounted_price']) / max(1, $best['discounted_price'])) * 100),
+                        'match_score'                    => (float) ($best['match_score'] ?? 100),
+                        'match_status'                   => 'بروزرسانی زنده',
+                        'category'                       => $prod['category_name'] ?? 'عمومی',
+                        'competitor_image'               => $best['image'] ?? null,
+                    ]);
+                    $updatedOkala = $best;
+                }
+            } catch (Throwable $e) {
+                error_log("Refresh Okala Error: " . $e->getMessage());
+            }
+
+            $updatedDetails = $dataStore->getMatchedProductsDetailed($myProductCode, 'all');
+            $refreshedItem = !empty($updatedDetails) ? $updatedDetails[0] : null;
+
+            echo json_encode([
+                'status'  => 'success',
+                'message' => 'قیمت‌های زنده با موفقیت بازخوانی و ثبت شدند',
+                'item'    => $refreshedItem,
+                'snapp'   => $updatedSnapp,
+                'okala'   => $updatedOkala
+            ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+            break;
+
+        // ==========================================
         // Route: save-mapping (Phase 2 Master Mapping Persistence)
         // ==========================================
         case 'save-mapping':
@@ -301,12 +472,27 @@ try {
                 break;
             }
 
-            $saved = $dataStore->updateMapping($myProductCode, $snapCode, $okalaCode);
+            // Extract optional candidate pricing data
+            $extraPriceData = null;
+            if (isset($requestData['candidate']) && is_array($requestData['candidate'])) {
+                $cand = $requestData['candidate'];
+                $extraPriceData = [
+                    'platform'            => $requestData['platform'] ?? ($snapCode ? 'snapp' : 'okala'),
+                    'title'               => $cand['title'] ?? null,
+                    'price'               => $cand['price'] ?? null,
+                    'discounted_price'    => $cand['discounted_price'] ?? null,
+                    'discount_percentage' => $cand['discount_percentage'] ?? 0,
+                    'match_score'         => $cand['match_score'] ?? 100,
+                    'image'               => $cand['image'] ?? null,
+                ];
+            }
+
+            $saved = $dataStore->updateMapping($myProductCode, $snapCode, $okalaCode, $extraPriceData);
 
             if ($saved) {
                 echo json_encode([
                     'status'  => 'success',
-                    'message' => 'کد محصول رقیب با موفقیت در کاتالوگ ذخیره شد',
+                    'message' => 'کد محصول رقیب و اطلاعات قیمت با موفقیت در کاتالوگ ذخیره شد',
                     'data'    => [
                         'my_product_code'   => $myProductCode,
                         'snap_product_code' => $snapCode,

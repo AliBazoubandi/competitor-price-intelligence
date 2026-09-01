@@ -47,6 +47,11 @@ class ProductNormalizer
             $discountPct = (int) round((($basePrice - $discountedPrice) / $basePrice) * 100);
         }
 
+        // Snapp Express API returns prices in Tomans (e.g. 122100 Tomans).
+        // Convert to standard Rials (x10) to unify with ERP (Varanegar) and Okala (both in Rials).
+        $basePrice = $basePrice * 10.0;
+        $discountedPrice = $discountedPrice * 10.0;
+
         // Image URL normalization
         $image = self::extractImageUrl($item['image'] ?? $item['images'] ?? $item['default_image'] ?? null);
         if ($image !== '') {

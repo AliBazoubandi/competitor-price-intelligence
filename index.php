@@ -5,6 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>سامانه هوشمند مقایسه و تطبیق قیمت کالاها</title>
     <link rel="icon" type="image/png" href="assests/app-logo.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@100..900&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="css/main.css?v=<?= time() ?>">
 </head>
 <body>
@@ -26,7 +29,7 @@
                     <span id="statusText">در حال بررسی اتصال...</span>
                 </div>
                 <button class="btn btn-secondary" id="syncErpBtn" title="همگام‌سازی کاتالوگ و قیمت‌های داخلی از SQL Server ERP">
-                    <span>🔄</span> همگام‌سازی با ERP
+                    <img src="assests/update.png" alt="همگام‌سازی" class="btn-icon-img"> همگام‌سازی با ERP
                 </button>
             </div>
         </header>
@@ -174,7 +177,7 @@
                 <div class="table-filter-bar">
                     <input type="text" id="catalogSearchInput" class="table-search-input" placeholder="🔍 فیلتر بر اساس نام کالا، کد کالا، برند یا بارکد...">
                     <button class="btn btn-secondary" id="refreshCatalogBtn">
-                        <span>🔄</span> بازخوانی کاتالوگ
+                        <img src="assests/update.png" alt="بازخوانی" class="btn-icon-img"> بازخوانی کاتالوگ
                     </button>
                 </div>
 
@@ -321,7 +324,7 @@
         </section>
 
         <!-- ==========================================
-             5. DUAL COMPARISON VIEW (SNAPP VS OKALA)
+             5. COMPETITOR COMPARISON TABLE VIEW (MATCHED PRODUCTS)
              ========================================== -->
         <section class="page-view" id="page-comparison">
             <div class="page-nav-bar">
@@ -330,117 +333,174 @@
                         <span>→</span> بازگشت به صفحه اصلی
                     </button>
                     <div>
-                        <h2 class="page-title"><img src="assests/price-comparison.png" alt="Price Comparison" class="header-inline-logo"> جستجو و مقایسه همزمان کالا در رقبا</h2>
-                        <p class="page-subtitle">مقایسه دو به دو قیمت فروش شرکت با قیمت‌های زنده اسنپ اکسپرس و اکالا</p>
+                        <h2 class="page-title"><img src="assests/price-comparison.png" alt="Price Comparison" class="header-inline-logo"> جدول جامع مقایسه همزمان کالاها با رقبا</h2>
+                        <p class="page-subtitle">رصد، تحلیل و مقایسه قیمت‌ها و تخفیف‌های کالاهای تطبیق‌یافته شرکت با اسنپ اکسپرس و اکالا</p>
                     </div>
+                </div>
+                <div class="comp-header-stats">
+                    <button class="btn btn-secondary" id="compRefreshAllBtn" title="بازخوانی جدول مقایسه">
+                        <img src="assests/update.png" alt="بروزرسانی" class="btn-icon-img"> بروزرسانی جدول
+                    </button>
+                    <span class="card-badge badge-amber" id="compTotalMatchedBadge">۰ کالای تطبیق‌یافته</span>
                 </div>
             </div>
 
-            <!-- Autocomplete Search Panel -->
-            <div class="dedicated-search-panel comparison-theme">
-                <div class="search-input-wrapper">
-                    <div class="search-input-container">
-                        <span class="search-input-icon">🔎</span>
-                        <input 
-                            type="text" 
-                            id="compSearchInput" 
-                            class="main-search-input" 
-                            placeholder="نام یا کد کالا را تایپ کنید (مثلاً: روغن بهار، شیر کاله، P1001، مایع پریل...)" 
-                            autocomplete="off"
-                        >
-                        <!-- Autocomplete Dropdown List -->
-                        <div id="compAutocompleteDropdown" class="autocomplete-dropdown"></div>
+            <!-- Top KPI Cards for Comparison -->
+            <div class="comp-kpis-grid">
+                <div class="comp-kpi-card kpi-total">
+                    <div class="comp-kpi-top">
+                        <span>کل اقلام تطبیق‌شده</span>
+                        <img src="assests/product matching.png" alt="Matcher">
                     </div>
-                    <button id="compSearchBtn" class="btn btn-primary">
-                        <span>مقایسه در هر دو پلتفرم</span>
-                    </button>
+                    <div class="comp-kpi-val" id="compKpiTotal">۰</div>
+                    <div class="comp-kpi-sub">دارای کد رقیب در کاتالوگ</div>
                 </div>
 
-                <div class="quick-chips" id="compQuickChips">
-                    <span>پیشنهادات سریع:</span>
-                    <button class="chip" data-query="روغن مایع سرخ کردنی بهار">روغن سرخ کردنی بهار</button>
-                    <button class="chip" data-query="شیر کم چرب کاله">شیر کم چرب کاله</button>
-                    <button class="chip" data-query="رب گوجه فرنگی روژین">رب گوجه روژین</button>
-                    <button class="chip" data-query="مایع ظرفشویی پریل">مایع ظرفشویی پریل</button>
-                    <button class="chip" data-query="تن ماهی شیلتون">تن ماهی شیلتون</button>
-                    <button class="chip" data-query="ماست همزده سون کاله">ماست سون کاله</button>
+                <div class="comp-kpi-card kpi-snapp">
+                    <div class="comp-kpi-top">
+                        <span>متصل به اسنپ اکسپرس</span>
+                        <img src="assests/website-snap.png" alt="Snapp">
+                    </div>
+                    <div class="comp-kpi-val" style="color: #FF8B88;" id="compKpiSnapp">۰</div>
+                    <div class="comp-kpi-sub">دارای کد کالای اسنپ</div>
+                </div>
+
+                <div class="comp-kpi-card kpi-okala">
+                    <div class="comp-kpi-top">
+                        <span>متصل به اکالا</span>
+                        <img src="assests/store-okala.png" alt="Okala">
+                    </div>
+                    <div class="comp-kpi-val" style="color: #FF70E0;" id="compKpiOkala">۰</div>
+                    <div class="comp-kpi-sub">دارای کد کالای اکالا</div>
+                </div>
+
+                <div class="comp-kpi-card kpi-cheaper">
+                    <div class="comp-kpi-top">
+                        <span>ارزان‌تر از رقبا</span>
+                        <span style="font-size: 1.1rem;">🟢</span>
+                    </div>
+                    <div class="comp-kpi-val" style="color: #06D6A0;" id="compKpiCheaper">۰</div>
+                    <div class="comp-kpi-sub">قیمت ما پایین‌تر از اسنپ/اکالا</div>
+                </div>
+
+                <div class="comp-kpi-card kpi-expensive">
+                    <div class="comp-kpi-top">
+                        <span>گران‌تر از رقبا</span>
+                        <span style="font-size: 1.1rem;">🔴</span>
+                    </div>
+                    <div class="comp-kpi-val" style="color: var(--c-coral);" id="compKpiExpensive">۰</div>
+                    <div class="comp-kpi-sub">ریسک رقابتی قیمت فروش</div>
                 </div>
             </div>
 
-            <!-- Selected Internal Company Product Card -->
-            <section id="compSelectedProductCard" class="selected-product-card">
-                <div class="sp-header">
-                    <div class="sp-title-group">
-                        <span class="badge-code" id="compSpCode">P1001</span>
-                        <h3 class="sp-title" id="compSpTitle">عنوان کالا</h3>
+            <!-- Toolbar & Filter Controls -->
+            <div class="comp-toolbar-card">
+                <div class="comp-filter-grid">
+                    <div class="comp-search-box">
+                        <span class="search-icon">🔍</span>
+                        <input type="text" id="compTableSearchInput" placeholder="جستجو در نام کالا، کد کالا، بارکد، کد اسنپ یا اکالا...">
                     </div>
-                    <button class="btn btn-secondary" id="compCloseSelectedBtn" style="padding: 0.35rem 0.85rem; font-size: 0.82rem;">
-                        بستن ✕
-                    </button>
-                </div>
-                <div class="sp-details-grid">
-                    <div class="sp-detail-item">
-                        <span class="sp-label">قیمت فروش شرکت (با مالیات):</span>
-                        <span class="sp-value highlight-price" id="compSpCompanyPrice">—</span>
-                    </div>
-                    <div class="sp-detail-item">
-                        <span class="sp-label">قیمت مصرف‌کننده (با مالیات):</span>
-                        <span class="sp-value" id="compSpConsumerPrice">—</span>
-                    </div>
-                    <div class="sp-detail-item">
-                        <span class="sp-label">بارکد پیش‌فرض:</span>
-                        <span class="sp-value" id="compSpBarcode" style="font-family: monospace; direction: ltr;">—</span>
-                    </div>
-                    <div class="sp-detail-item">
-                        <span class="sp-label">برند:</span>
-                        <span class="sp-value" id="compSpBrand">—</span>
-                    </div>
-                    <div class="sp-detail-item">
-                        <span class="sp-label">گروه کالایی:</span>
-                        <span class="sp-value" id="compSpCategory">—</span>
-                    </div>
-                </div>
-            </section>
 
-            <!-- Dual Column Competitors Live Grid -->
-            <div class="comparison-grid">
-                <!-- Column 1: Snapp Express -->
-                <div class="platform-column snapp-col">
-                    <div class="platform-header">
-                        <div class="platform-brand">
-                            <span class="platform-badge snapp">Snapp Express</span>
-                            <h3 class="platform-title">
-                                <img src="assests/website-snap.png" alt="Snapp Express" class="platform-col-logo">
-                                اسنپ اکسپرس
-                            </h3>
-                        </div>
-                        <span class="platform-count" id="compSnappCount">آماده جستجو</span>
+                    <div>
+                        <select id="compCategoryFilter" class="comp-select">
+                            <option value="">همه گروه‌های کالایی</option>
+                        </select>
                     </div>
-                    <div class="products-list" id="compSnappList">
-                        <div class="state-empty">
-                            <span class="icon"><img src="assests/website-snap.png" alt="Snapp" style="width: 48px; height: 48px; object-fit: contain;"></span>
-                            <p>کالایی را انتخاب یا جستجو کنید تا نتایج زنده اسنپ اکسپرس نمایش داده شود.</p>
-                        </div>
+
+                    <div>
+                        <select id="compBrandFilter" class="comp-select">
+                            <option value="">همه برندها</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <select id="compStatusFilter" class="comp-select">
+                            <option value="all">همه وضعیت‌های رقابتی</option>
+                            <option value="underpriced">🟢 ارزان‌تر از رقبا</option>
+                            <option value="overpriced">🔴 گران‌تر از رقبا</option>
+                            <option value="parity">🟡 هم‌قیمت / تراز</option>
+                            <option value="has_discount">🏷️ دارای تخفیف</option>
+                            <option value="our_discount_higher">⚡ تخفیف ما بالاتر</option>
+                            <option value="comp_discount_higher">💥 تخفیف رقیب بالاتر</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <select id="compMappingFilter" class="comp-select">
+                            <option value="all">همه نگاشت‌ها</option>
+                            <option value="both">دارای هر دو رقیب (اسنپ و اکالا)</option>
+                            <option value="snapp_only">دارای کد اسنپ</option>
+                            <option value="okala_only">دارای کد اکالا</option>
+                        </select>
                     </div>
                 </div>
 
-                <!-- Column 2: Okala -->
-                <div class="platform-column okala-col">
-                    <div class="platform-header">
-                        <div class="platform-brand">
-                            <span class="platform-badge okala">Okala</span>
-                            <h3 class="platform-title">
-                                <img src="assests/store-okala.png" alt="Okala" class="platform-col-logo">
-                                اکالا (افق کوروش)
-                            </h3>
-                        </div>
-                        <span class="platform-count" id="compOkalaCount">آماده جستجو</span>
+                <div class="quick-chips" id="compTableQuickChips" style="margin-top: 0.85rem; margin-bottom: 0;">
+                    <span>فیلترهای سریع:</span>
+                    <button class="chip active" data-filter="all">همه اقلام تطبیق‌یافته</button>
+                    <button class="chip" data-filter="underpriced">🟢 ارزان‌تر از رقبا</button>
+                    <button class="chip" data-filter="overpriced">🔴 گران‌تر از رقبا</button>
+                    <button class="chip" data-filter="has_discount">🏷️ اقلام تخفیف‌دار</button>
+                    <button class="chip" data-filter="both">🎯 تطبیق کامل (دوگانه)</button>
+                </div>
+            </div>
+
+            <!-- The Master Comparison Data Table -->
+            <div class="catalog-table-panel">
+                <div class="table-responsive">
+                    <table class="custom-table comparison-table" id="competitorMasterTable">
+                        <thead>
+                            <tr>
+                                <th style="width: 40px;">ردیف</th>
+                                <th class="sortable" data-comp-sort="my_product_code">کد کالا <span class="sort-icon">⇅</span></th>
+                                <th class="sortable" data-comp-sort="product_name">نام و مشخصات کالا <span class="sort-icon">⇅</span></th>
+                                <th>کدهای رقیب (اسنپ / اکالا)</th>
+                                <th class="sortable" data-comp-sort="company_price">قیمت‌های ما (فروش / مصرف‌کننده) <span class="sort-icon">⇅</span></th>
+                                <th class="sortable" data-comp-sort="our_discount_percent">تخفیف ما <span class="sort-icon">⇅</span></th>
+                                <th class="sortable" data-comp-sort="snapp_price">
+                                    <img src="assests/website-snap.png" alt="Snapp" class="badge-icon-img">
+                                    قیمت و تخفیف اسنپ <span class="sort-icon">⇅</span>
+                                </th>
+                                <th class="sortable" data-comp-sort="okala_price">
+                                    <img src="assests/store-okala.png" alt="Okala" class="badge-icon-img">
+                                    قیمت و تخفیف اکالا <span class="sort-icon">⇅</span>
+                                </th>
+                                <th class="sortable" data-comp-sort="price_diff_pct">وضعیت رقابتی <span class="sort-icon">⇅</span></th>
+                                <th>عملیات</th>
+                            </tr>
+                        </thead>
+                        <tbody id="competitorMasterTableBody">
+                            <tr>
+                                <td colspan="10" style="text-align: center; color: var(--color-text-muted); padding: 2.5rem;">
+                                    در حال بارگذاری اطلاعات جدول مقایسه...
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Comparison Pagination Controls -->
+                <div class="table-pagination-bar" id="compPaginationBar">
+                    <div class="pagination-info">
+                        <span id="compPaginationInfo">نمایش ۱ تا ۵۰ از ۰ کالا</span>
                     </div>
-                    <div class="products-list" id="compOkalaList">
-                        <div class="state-empty">
-                            <span class="icon"><img src="assests/store-okala.png" alt="Okala" style="width: 48px; height: 48px; object-fit: contain;"></span>
-                            <p>کالایی را انتخاب یا جستجو کنید تا نتایج زنده اکالا نمایش داده شود.</p>
-                        </div>
+                    <div class="pagination-controls">
+                        <button class="btn-page-nav" id="compPrevPageBtn" disabled>
+                            <span>→</span> صفحه قبل
+                        </button>
+                        <div class="pagination-numbers" id="compPageNumbers"></div>
+                        <button class="btn-page-nav" id="compNextPageBtn" disabled>
+                            صفحه بعد <span>←</span>
+                        </button>
+                    </div>
+                    <div class="pagination-per-page">
+                        <span>تعداد در صفحه:</span>
+                        <select id="compPerPageSelect" class="pagination-select">
+                            <option value="25">۲۵</option>
+                            <option value="50" selected>۵۰</option>
+                            <option value="100">۱۰۰</option>
+                            <option value="0">همه</option>
+                        </select>
                     </div>
                 </div>
             </div>
@@ -679,7 +739,7 @@
                         <span>📊</span> خروجی اکسل تحلیلی
                     </a>
                     <button class="btn btn-primary" id="analyticsRefreshBtn" title="بازخوانی تحلیل قیمت‌ها">
-                        <span>🔄</span> بروزرسانی تحلیل
+                        <img src="assests/update.png" alt="بروزرسانی" class="btn-icon-img"> بروزرسانی تحلیل
                     </button>
                 </div>
             </div>
@@ -1143,6 +1203,97 @@
                 </div>
             </div>
         </aside>
+
+        <!-- Competitor Product Details Modal -->
+        <div class="modal-overlay" id="competitorDetailModal" style="display: none;">
+            <div class="modal-card comp-detail-modal-card">
+                <div class="modal-header" id="cdmHeader">
+                    <div class="modal-header-brand">
+                        <img src="assests/website-snap.png" alt="Platform" class="cdm-platform-logo" id="cdmPlatformLogo">
+                        <div>
+                            <h3 class="modal-title" id="cdmPlatformTitle">جزئیات کالای تطبیق‌یافته در اسنپ اکسپرس</h3>
+                            <span class="cdm-platform-subtitle" id="cdmPlatformSubtitle">اطلاعات زنده و مستندات کالا در فروشگاه رقیب</span>
+                        </div>
+                    </div>
+                    <button class="modal-close-btn" id="closeCdmModalBtn" title="بستن">✕</button>
+                </div>
+
+                <div class="modal-body cdm-modal-body">
+                    <div class="cdm-layout-grid">
+                        <!-- Right column: Product image & Platform Badge -->
+                        <div class="cdm-image-container">
+                            <div class="cdm-image-wrapper" id="cdmImageWrapper">
+                                <img src="assests/website-snap.png" alt="تصویر کالا" id="cdmProductImage" class="cdm-product-img">
+                                <span class="cdm-platform-badge" id="cdmPlatformBadge">اسنپ اکسپرس</span>
+                            </div>
+                            <div class="cdm-code-box">
+                                <span class="cdm-code-label">کد کالا در سامانه رقیب:</span>
+                                <strong class="cdm-code-value" id="cdmCompetitorCode">—</strong>
+                            </div>
+                        </div>
+
+                        <!-- Left column: Product Specs & Comparison Cards -->
+                        <div class="cdm-details-container">
+                            <h4 class="cdm-product-title" id="cdmProductTitle">—</h4>
+                            
+                            <div class="cdm-internal-ref-box">
+                                <div class="cdm-ref-header">
+                                    <span class="cdm-ref-label">کالای تطبیق‌داده‌شده شرکت ما:</span>
+                                </div>
+                                <div class="cdm-ref-name" id="cdmInternalName">—</div>
+                                <div class="cdm-ref-meta">
+                                    <span>کد کالا: <strong id="cdmInternalCode">—</strong></span>
+                                    <span>•</span>
+                                    <span>برند: <strong id="cdmInternalBrand">—</strong></span>
+                                    <span>•</span>
+                                    <span>گروه: <strong id="cdmInternalCategory">—</strong></span>
+                                    <span id="cdmInternalBarcodeWrapper">• بارکد: <strong id="cdmInternalBarcode">—</strong></span>
+                                </div>
+                            </div>
+
+                            <!-- Pricing Comparison Grid -->
+                            <div class="cdm-pricing-grid">
+                                <div class="cdm-price-box cdm-box-competitor" id="cdmCompPriceBox">
+                                    <div class="cdm-price-header" id="cdmCompPriceHeader">قیمت رقیب (اسنپ)</div>
+                                    <div class="cdm-price-body">
+                                        <div class="cdm-orig-price" id="cdmCompOrigPrice">—</div>
+                                        <div class="cdm-final-price" id="cdmCompFinalPrice">—</div>
+                                        <div class="cdm-discount-tag" id="cdmCompDiscountTag">—</div>
+                                    </div>
+                                </div>
+
+                                <div class="cdm-price-box cdm-box-ours">
+                                    <div class="cdm-price-header">قیمت فروش شرکت ما</div>
+                                    <div class="cdm-price-body">
+                                        <div class="cdm-orig-price" id="cdmOurConsumerPrice">—</div>
+                                        <div class="cdm-final-price" id="cdmOurSalePrice">—</div>
+                                        <div class="cdm-discount-tag" id="cdmOurDiscountTag">—</div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Difference & Analysis Pill -->
+                            <div class="cdm-diff-banner" id="cdmDiffBanner">
+                                <div class="cdm-diff-status" id="cdmDiffStatus">—</div>
+                                <div class="cdm-diff-desc" id="cdmDiffDesc">—</div>
+                            </div>
+
+                            <!-- Update Timestamp -->
+                            <div class="cdm-meta-footer">
+                                <span>🕒 آخرین زمان ثبت / استعلام: <strong id="cdmUpdatedAt">—</strong></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="modal-footer cdm-modal-footer">
+                    <button class="btn btn-secondary" id="cdmCloseBtn">بستن</button>
+                    <button class="btn btn-primary" id="cdmRefreshBtn">
+                        <img src="assests/update.png" alt="بروزرسانی" class="btn-icon-img"> استعلام زنده و بروزرسانی قیمت
+                    </button>
+                </div>
+            </div>
+        </div>
 
         <!-- App Global Footer -->
         <footer class="app-footer">

@@ -115,6 +115,7 @@ function init_database_schema(mysqli $conn): void
         match_score DECIMAL(6,2) NULL,
         match_status VARCHAR(32) NULL,
         category VARCHAR(255) NULL,
+        competitor_image VARCHAR(1024) NULL,
         extracted_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         INDEX idx_run (run_id),
         INDEX idx_code (my_product_code),
@@ -125,4 +126,10 @@ function init_database_schema(mysqli $conn): void
     $conn->query($queryProductMapping);
     $conn->query($queryVaranegar);
     $conn->query($queryPriceHistory);
+
+    // Ensure competitor_image column exists in existing deployments
+    $colCheck = $conn->query("SHOW COLUMNS FROM `matcher_price_history` LIKE 'competitor_image'");
+    if ($colCheck && $colCheck->num_rows === 0) {
+        $conn->query("ALTER TABLE `matcher_price_history` ADD COLUMN `competitor_image` VARCHAR(1024) NULL AFTER `category`");
+    }
 }
