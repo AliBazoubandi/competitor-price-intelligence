@@ -93,6 +93,7 @@ function init_database_schema(mysqli $conn): void
         product_name VARCHAR(512) NOT NULL,
         company_price DOUBLE NOT NULL,
         consumer_price DOUBLE NULL,
+        buy_price DOUBLE NULL,
         updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
         INDEX idx_code (my_product_code)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;";
@@ -126,6 +127,12 @@ function init_database_schema(mysqli $conn): void
     $conn->query($queryProductMapping);
     $conn->query($queryVaranegar);
     $conn->query($queryPriceHistory);
+
+    // Ensure buy_price column exists in varanegar table
+    $buyColCheck = $conn->query("SHOW COLUMNS FROM `varanegar` LIKE 'buy_price'");
+    if ($buyColCheck && $buyColCheck->num_rows === 0) {
+        $conn->query("ALTER TABLE `varanegar` ADD COLUMN `buy_price` DOUBLE NULL AFTER `consumer_price`");
+    }
 
     // Ensure competitor_image column exists in existing deployments
     $colCheck = $conn->query("SHOW COLUMNS FROM `matcher_price_history` LIKE 'competitor_image'");

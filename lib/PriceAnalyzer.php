@@ -1,7 +1,8 @@
 <?php
 /**
  * Price & Margin Intelligence Analyzer
- * Core analytics, Real Net Margin calculation, Competitor variance tracking, and KPI aggregations.
+ * Core analytics, Real Net Margin calculation, Competitor variance tracking, 
+ * Competitive Pricing Strategy (2% to 6% lower rule, extreme discount protection, and Mandatory Loss).
  */
 
 class PriceAnalyzer {
@@ -11,6 +12,11 @@ class PriceAnalyzer {
     const DEFAULT_LOGISTICS = 1.5;     // 1.5% Distribution & Transport (هزینه حمل و ارسال)
     const DEFAULT_HOLDING = 4.5;       // 4.5% Warehouse & Holding Cost (هزینه ماندگاری و انبارداری)
     const DEFAULT_HQ_COST = 3.0;       // 3.0% Headquarters overhead (هزینه ستاد و عملیات)
+
+    // Competitive Pricing Rules
+    const TARGET_DISCOUNT_MIN = 2.0;            // Must be at least 2% less expensive than the lowest competitor
+    const TARGET_DISCOUNT_MAX = 6.0;            // Must not be more than 6% less expensive than the lowest competitor
+    const EXCESSIVE_DISCOUNT_THRESHOLD = 30.0;  // Threshold to detect predatory/temporary discounts (e.g. 50% off); fallback to Consumer Price
 
     // Distribution Histogram Bins (in decimal ratio)
     public static $PROFIT_BINS = [
@@ -30,7 +36,7 @@ class PriceAnalyzer {
      * @param array $product Raw product array (GoodsCode, GoodsName, SalePrice, ConsumerPrice, BuyPrice, Brand, Category, etc.)
      * @param array|null $competitorPrices Matched prices from Snapp & Okala ['snapp' => float, 'okala' => float]
      * @param array $options Overrides for tax, logistics, holding, and hq costs
-     * @return array Enriched item with metrics, costs, margins, competitor variance, and alert flags
+     * @return array Enriched item with metrics, costs, margins, competitor variance, target range, and alert flags
      */
     public static function evaluateItem(array $product, ?array $competitorPrices = null, array $options = []): array {
         $code = (string)($product['GoodsCode'] ?? $product['my_product_code'] ?? $product['code'] ?? '');
@@ -39,12 +45,13 @@ class PriceAnalyzer {
         $category = (string)($product['Category'] ?? $product['category'] ?? 'عمومی');
         $barcode = (string)($product['Barcode'] ?? $product['barcode'] ?? '');
 
-        $salePrice = (float)($product['SalePrice'] ?? $product['price'] ?? 0);
+        $salePrice = (float)($product['SalePrice'] ?? $product['company_price'] ?? $product['price'] ?? 0);
         $consumerPrice = (float)($product['ConsumerPrice'] ?? $product['consumer_price'] ?? 0);
         
-        // Buy / Supply price fallback estimation (if ERP provides BuyPrice or estimated ~80% of consumer price)
-        $buyPrice = isset($product['BuyPrice']) && (float)$product['BuyPrice'] > 0 
-            ? (float)$product['BuyPrice'] 
+        // Buy / Supply price (Tamin Price)
+        $rawBuyPrice = (float)($product['BuyPrice'] ?? $product['buy_price'] ?? 0);
+        $buyPrice = $rawBuyPrice > 0 
+            ? $rawBuyPrice 
             : ($consumerPrice > 0 ? round($consumerPrice * 0.76) : round($salePrice * 0.85));
 
         $taxRate = (float)($options['tax_rate'] ?? self::DEFAULT_TAX_RATE);
@@ -78,21 +85,79 @@ class PriceAnalyzer {
             ? (($consumerPrice - $salePrice) / $consumerPrice) * 100.0 
             : 0.0;
 
+        // -------------------------------------------------------------
+        // Competitor Price Analysis & Extreme Discount Protection
+        // -------------------------------------------------------------
+        $rawSnappPrice = (float)($competitorPrices['snapp'] ?? $product['snapp_price'] ?? 0);
+        $snappOrig = (float)($competitorPrices['snapp_orig'] ?? $product['snapp_orig_price'] ?? 0);
+        $snappDiscount = (float)($competitorPrices['snapp_discount_percent'] ?? $product['snapp_discount_percent'] ?? 0);
+        if ($snappDiscount <= 0 && $snappOrig > 0 && $rawSnappPrice > 0 && $snappOrig > $rawSnappPrice) {
+            $snappDiscount = (($snappOrig - $rawSnappPrice) / $snappOrig) * 100.0;
+        }
+
+        // Rule: If competitor puts an extreme discount (>= 30%, e.g. 50% promo), fall back to Consumer Price
+        $snappIsExtremeDiscount = ($snappDiscount >= self::EXCESSIVE_DISCOUNT_THRESHOLD);
+        $effectiveSnappPrice = $rawSnappPrice;
+        if ($snappIsExtremeDiscount && $rawSnappPrice > 0) {
+            $effectiveSnappPrice = ($consumerPrice > 0) ? $consumerPrice : ($snappOrig > 0 ? $snappOrig : $rawSnappPrice);
+        }
+
+        $rawOkalaPrice = (float)($competitorPrices['okala'] ?? $product['okala_price'] ?? 0);
+        $okalaOrig = (float)($competitorPrices['okala_orig'] ?? $product['okala_orig_price'] ?? 0);
+        $okalaDiscount = (float)($competitorPrices['okala_discount_percent'] ?? $product['okala_discount_percent'] ?? 0);
+        if ($okalaDiscount <= 0 && $okalaOrig > 0 && $rawOkalaPrice > 0 && $okalaOrig > $rawOkalaPrice) {
+            $okalaDiscount = (($okalaOrig - $rawOkalaPrice) / $okalaOrig) * 100.0;
+        }
+
+        // Rule: If competitor puts an extreme discount (>= 30%), fall back to Consumer Price
+        $okalaIsExtremeDiscount = ($okalaDiscount >= self::EXCESSIVE_DISCOUNT_THRESHOLD);
+        $effectiveOkalaPrice = $rawOkalaPrice;
+        if ($okalaIsExtremeDiscount && $rawOkalaPrice > 0) {
+            $effectiveOkalaPrice = ($consumerPrice > 0) ? $consumerPrice : ($okalaOrig > 0 ? $okalaOrig : $rawOkalaPrice);
+        }
+
+        // Find the lowest valid competitor price between Snapp & Okala
+        $validCompPrices = array_filter([$effectiveSnappPrice, $effectiveOkalaPrice], fn($p) => $p > 0);
+        $lowestCompetitorPrice = !empty($validCompPrices) ? min($validCompPrices) : 0.0;
+
+        // Competitive Target Price Range (2% to 6% lower than lowest competitor)
+        $targetPriceMax = null; // Upper bound (at least 2% cheaper)
+        $targetPriceMin = null; // Lower bound (at most 6% cheaper)
+        $targetPriceOptimal = null; // Sweet spot (4% cheaper)
+
+        if ($lowestCompetitorPrice > 0) {
+            $targetPriceMax = round($lowestCompetitorPrice * (1.0 - (self::TARGET_DISCOUNT_MIN / 100.0)));
+            $targetPriceMin = round($lowestCompetitorPrice * (1.0 - (self::TARGET_DISCOUNT_MAX / 100.0)));
+            $targetPriceOptimal = round($lowestCompetitorPrice * (1.0 - 0.04));
+        }
+
+        // -------------------------------------------------------------
+        // Mandatory Loss ("زیان اجباری")
+        // -------------------------------------------------------------
+        // If our Tamin price (buy price or core cost) is higher than the competitive ceiling (2% to 6% lower than competitor),
+        // we are forced to take a loss if we want to be the lowest competitor.
+        $isMandatoryLoss = false;
+        if ($lowestCompetitorPrice > 0 && $targetPriceMax !== null) {
+            if ($buyPrice > $targetPriceMax || $coreCost > ($targetPriceMax / $taxFactor)) {
+                $isMandatoryLoss = true;
+            } elseif ($salePrice > 0 && $realProfitMargin < 0.0 && $salePrice <= $targetPriceMax) {
+                // Currently sold at loss and compliant with competitive ceiling
+                $isMandatoryLoss = true;
+            }
+        }
+
         // Status / Alert Flags
         $isClampedToMrp = ($consumerPrice > 0 && $salePrice >= ($consumerPrice - 100));
         $isLossMaking = ($realProfitMargin < 0.0);
         $isSuspicious = ($consumerPrice > 0 && $buyPrice > $consumerPrice) || ($salePrice <= 0) || ($consumerPrice <= 0);
         $isHighGap = ($marginGap >= 10.0);
 
-        // Competitor Price Analysis
-        $snappPrice = (float)($competitorPrices['snapp'] ?? $product['snapp_price'] ?? 0);
-        $okalaPrice = (float)($competitorPrices['okala'] ?? $product['okala_price'] ?? 0);
-
-        $snappVariance = ($snappPrice > 0) ? (($salePrice - $snappPrice) / $snappPrice) * 100.0 : null;
-        $okalaVariance = ($okalaPrice > 0) ? (($salePrice - $okalaPrice) / $okalaPrice) * 100.0 : null;
+        // Competitor Variances
+        $snappVariance = ($effectiveSnappPrice > 0 && $salePrice > 0) ? (($salePrice - $effectiveSnappPrice) / $effectiveSnappPrice) * 100.0 : null;
+        $okalaVariance = ($effectiveOkalaPrice > 0 && $salePrice > 0) ? (($salePrice - $effectiveOkalaPrice) / $effectiveOkalaPrice) * 100.0 : null;
 
         // Classification vs Competitors
-        $compStatus = self::classifyCompetitorPosition($salePrice, $snappPrice, $okalaPrice);
+        $compStatus = self::classifyCompetitorPosition($salePrice, $lowestCompetitorPrice, $isMandatoryLoss, $buyPrice);
 
         return [
             'code' => $code,
@@ -111,10 +176,27 @@ class PriceAnalyzer {
             'mrp_discount_percent' => round($mrpDiscountPercent, 2),
             'is_clamped_mrp' => $isClampedToMrp,
             'is_loss_making' => $isLossMaking,
+            'is_mandatory_loss' => $isMandatoryLoss,
             'is_suspicious' => $isSuspicious,
             'is_high_gap' => $isHighGap,
-            'snapp_price' => $snappPrice > 0 ? $snappPrice : null,
-            'okala_price' => $okalaPrice > 0 ? $okalaPrice : null,
+            // Competitor Details
+            'snapp_price' => $rawSnappPrice > 0 ? $rawSnappPrice : null,
+            'snapp_orig_price' => $snappOrig > 0 ? $snappOrig : null,
+            'snapp_discount_percent' => round($snappDiscount, 1),
+            'snapp_is_extreme_discount' => $snappIsExtremeDiscount,
+            'effective_snapp_price' => $effectiveSnappPrice > 0 ? $effectiveSnappPrice : null,
+
+            'okala_price' => $rawOkalaPrice > 0 ? $rawOkalaPrice : null,
+            'okala_orig_price' => $okalaOrig > 0 ? $okalaOrig : null,
+            'okala_discount_percent' => round($okalaDiscount, 1),
+            'okala_is_extreme_discount' => $okalaIsExtremeDiscount,
+            'effective_okala_price' => $effectiveOkalaPrice > 0 ? $effectiveOkalaPrice : null,
+
+            'lowest_competitor_price' => $lowestCompetitorPrice > 0 ? $lowestCompetitorPrice : null,
+            'target_price_min' => $targetPriceMin,
+            'target_price_max' => $targetPriceMax,
+            'target_price_optimal' => $targetPriceOptimal,
+
             'snapp_variance' => $snappVariance !== null ? round($snappVariance, 2) : null,
             'okala_variance' => $okalaVariance !== null ? round($okalaVariance, 2) : null,
             'competitor_status' => $compStatus,
@@ -130,37 +212,66 @@ class PriceAnalyzer {
     }
 
     /**
-     * Classify competitive positioning vs competitors.
+     * Classify competitive positioning vs competitors with the 2% to 6% lower rule and Mandatory Loss.
      */
-    public static function classifyCompetitorPosition(float $ourPrice, float $snappPrice, float $okalaPrice): array {
-        $validCompPrices = array_filter([$snappPrice, $okalaPrice], fn($p) => $p > 0);
-        if (empty($validCompPrices)) {
-            return ['key' => 'untracked', 'label' => 'بدون قیمت رقیب', 'badge_class' => 'badge-muted'];
+    public static function classifyCompetitorPosition(
+        float $ourPrice, 
+        float $lowestCompPrice, 
+        bool $isMandatoryLoss = false, 
+        float $buyPrice = 0.0
+    ): array {
+        if ($lowestCompPrice <= 0 || $ourPrice <= 0) {
+            return [
+                'key' => 'untracked',
+                'label' => 'بدون قیمت رقیب',
+                'badge_class' => 'badge-muted',
+                'diff_percent' => null
+            ];
         }
 
-        $minComp = min($validCompPrices);
-        $diffPercent = (($ourPrice - $minComp) / $minComp) * 100.0;
+        // Percentage difference relative to lowest competitor
+        $diffPercent = (($ourPrice - $lowestCompPrice) / $lowestCompPrice) * 100.0;
 
-        if ($diffPercent > 2.0) {
+        // 1. Mandatory Loss Priority Check
+        if ($isMandatoryLoss) {
+            return [
+                'key' => 'mandatory_loss',
+                'label' => '⚠️ زیان اجباری',
+                'badge_class' => 'badge-mandatory-loss',
+                'diff_percent' => round($diffPercent, 1),
+                'description' => 'قیمت تامین کالا بیشتر از سقف رقابتی (۲٪ تا ۶٪ ارزان‌تر) است.'
+            ];
+        }
+
+        // 2. Optimal Zone: 2% to 6% less expensive than lowest competitor
+        if ($diffPercent >= -6.0 && $diffPercent <= -2.0) {
+            return [
+                'key' => 'optimal',
+                'label' => sprintf('🟢 بهینه رقابتی (%.1f٪-)', abs($diffPercent)),
+                'badge_class' => 'badge-emerald',
+                'diff_percent' => round($diffPercent, 1),
+                'description' => 'قیمت ما در محدوده استاندارد ۲٪ تا ۶٪ ارزان‌تر از کمترین رقیب است.'
+            ];
+        } elseif ($diffPercent > -2.0) {
+            // More expensive than lowest competitor, or less than 2% cheaper
+            $label = $diffPercent > 0 
+                ? sprintf('🔴 گران‌تر از رقبا (+%.1f٪)', $diffPercent)
+                : sprintf('🔴 ناکافی (تنها %.1f٪ ارزان‌تر)', abs($diffPercent));
             return [
                 'key' => 'overpriced',
-                'label' => sprintf('گران‌تر از رقبا (+%.1f٪)', $diffPercent),
+                'label' => $label,
                 'badge_class' => 'badge-coral',
-                'diff_percent' => round($diffPercent, 1)
-            ];
-        } elseif ($diffPercent < -2.0) {
-            return [
-                'key' => 'underpriced',
-                'label' => sprintf('ارزان‌تر / رقابتی (%.1f٪)', $diffPercent),
-                'badge_class' => 'badge-emerald',
-                'diff_percent' => round($diffPercent, 1)
+                'diff_percent' => round($diffPercent, 1),
+                'description' => 'قیمت ما حداقل ۲٪ ارزان‌تر از رقیب نیست و نیازمند کاهش است.'
             ];
         } else {
+            // diffPercent < -6.0% (Excessively cheap)
             return [
-                'key' => 'parity',
-                'label' => 'هم‌قیمت با رقبا',
-                'badge_class' => 'badge-amber',
-                'diff_percent' => round($diffPercent, 1)
+                'key' => 'too_cheap',
+                'label' => sprintf('🔵 بیش از ۶٪ ارزان‌تر (%.1f٪-)', abs($diffPercent)),
+                'badge_class' => 'badge-okala',
+                'diff_percent' => round($diffPercent, 1),
+                'description' => 'قیمت ما بیش از ۶٪ ارزان‌تر است؛ امکان تعدیل به بالا برای حفظ سودآوری وجود دارد.'
             ];
         }
     }
@@ -181,9 +292,11 @@ class PriceAnalyzer {
                 'avg_margin_gap' => 0,
                 'clamped_mrp_count' => 0,
                 'loss_making_count' => 0,
+                'mandatory_loss_count' => 0,
+                'optimal_count' => 0,
                 'overpriced_count' => 0,
-                'underpriced_count' => 0,
-                'parity_count' => 0,
+                'too_cheap_count' => 0,
+                'untracked_count' => 0,
                 'suspicious_count' => 0,
                 'profit_histogram' => [],
                 'categories' => [],
@@ -196,9 +309,11 @@ class PriceAnalyzer {
         $gaps = [];
         $clampedCount = 0;
         $lossCount = 0;
+        $mandatoryLossCount = 0;
+        $optimalCount = 0;
         $overpricedCount = 0;
-        $underpricedCount = 0;
-        $parityCount = 0;
+        $tooCheapCount = 0;
+        $untrackedCount = 0;
         $suspiciousCount = 0;
 
         $categoryMap = [];
@@ -222,11 +337,20 @@ class PriceAnalyzer {
 
             if ($item['is_clamped_mrp']) $clampedCount++;
             if ($item['is_loss_making']) $lossCount++;
+            if ($item['is_mandatory_loss']) $mandatoryLossCount++;
 
             $cKey = $item['competitor_status']['key'] ?? 'untracked';
-            if ($cKey === 'overpriced') $overpricedCount++;
-            elseif ($cKey === 'underpriced') $underpricedCount++;
-            elseif ($cKey === 'parity') $parityCount++;
+            if ($cKey === 'mandatory_loss') {
+                // already counted in mandatoryLossCount
+            } elseif ($cKey === 'optimal') {
+                $optimalCount++;
+            } elseif ($cKey === 'overpriced') {
+                $overpricedCount++;
+            } elseif ($cKey === 'too_cheap') {
+                $tooCheapCount++;
+            } else {
+                $untrackedCount++;
+            }
 
             // Histogram calculation (ratio = rMargin / 100)
             $ratio = $rMargin / 100.0;
@@ -317,9 +441,12 @@ class PriceAnalyzer {
             'clamped_mrp_percent' => round(($clampedCount / max(1, $totalCount)) * 100, 1),
             'loss_making_count' => $lossCount,
             'loss_making_percent' => round(($lossCount / max(1, $totalCount)) * 100, 1),
+            'mandatory_loss_count' => $mandatoryLossCount,
+            'mandatory_loss_percent' => round(($mandatoryLossCount / max(1, $totalCount)) * 100, 1),
+            'optimal_count' => $optimalCount,
             'overpriced_count' => $overpricedCount,
-            'underpriced_count' => $underpricedCount,
-            'parity_count' => $parityCount,
+            'too_cheap_count' => $tooCheapCount,
+            'untracked_count' => $untrackedCount,
             'suspicious_count' => $suspiciousCount,
             'profit_histogram' => $histogram,
             'categories' => array_slice($categories, 0, 12),
@@ -328,39 +455,99 @@ class PriceAnalyzer {
     }
 
     /**
-     * Suggest optimal target price for a given product under MRP constraints.
+     * Suggest optimal target price for a given product under MRP constraints,
+     * enforcing the 2% to 6% lower competitive rule and detecting Mandatory Loss.
      *
      * @param array $product
-     * @param float $targetDiscountPercent Target consumer discount (e.g. 5% off MRP)
+     * @param float $targetDiscountPercent Target consumer discount if no competitor available (e.g. 3%)
      * @param float $desiredProfitPercent Target store profit (e.g. 15%)
      * @return array
      */
     public static function suggestOptimalPrice(array $product, float $targetDiscountPercent = 3.0, float $desiredProfitPercent = 15.0): array {
         $consumerPrice = (float)($product['ConsumerPrice'] ?? $product['consumer_price'] ?? 0);
-        $buyPrice = (float)($product['BuyPrice'] ?? ($consumerPrice * 0.76));
+        $rawBuyPrice = (float)($product['BuyPrice'] ?? $product['buy_price'] ?? 0);
+        $buyPrice = $rawBuyPrice > 0 ? $rawBuyPrice : ($consumerPrice > 0 ? round($consumerPrice * 0.76) : 0);
         $taxFactor = 1.0 + (self::DEFAULT_TAX_RATE / 100.0);
         
         $chainRatio = (self::DEFAULT_LOGISTICS + self::DEFAULT_HOLDING + self::DEFAULT_HQ_COST) / 100.0;
         $coreCost = $buyPrice * (1.0 + $chainRatio);
 
-        // Price suggested by desired profit margin formula
-        $formulaPrice = $coreCost * (1.0 + ($desiredProfitPercent / 100.0)) * $taxFactor;
+        // Competitor price evaluation with extreme discount protection
+        $rawSnappPrice = (float)($product['snapp_price'] ?? 0);
+        $snappOrig = (float)($product['snapp_orig_price'] ?? 0);
+        $snappDiscount = (float)($product['snapp_discount_percent'] ?? 0);
+        if ($snappDiscount <= 0 && $snappOrig > 0 && $rawSnappPrice > 0 && $snappOrig > $rawSnappPrice) {
+            $snappDiscount = (($snappOrig - $rawSnappPrice) / $snappOrig) * 100.0;
+        }
+        $effSnapp = ($snappDiscount >= self::EXCESSIVE_DISCOUNT_THRESHOLD && $rawSnappPrice > 0)
+            ? ($consumerPrice > 0 ? $consumerPrice : ($snappOrig > 0 ? $snappOrig : $rawSnappPrice))
+            : $rawSnappPrice;
 
-        // Maximum allowable price according to target discount from consumer price
-        $maxDiscountedPrice = $consumerPrice > 0 ? ($consumerPrice * (1.0 - ($targetDiscountPercent / 100.0))) : $formulaPrice;
+        $rawOkalaPrice = (float)($product['okala_price'] ?? 0);
+        $okalaOrig = (float)($product['okala_orig_price'] ?? 0);
+        $okalaDiscount = (float)($product['okala_discount_percent'] ?? 0);
+        if ($okalaDiscount <= 0 && $okalaOrig > 0 && $rawOkalaPrice > 0 && $okalaOrig > $rawOkalaPrice) {
+            $okalaDiscount = (($okalaOrig - $rawOkalaPrice) / $okalaOrig) * 100.0;
+        }
+        $effOkala = ($okalaDiscount >= self::EXCESSIVE_DISCOUNT_THRESHOLD && $rawOkalaPrice > 0)
+            ? ($consumerPrice > 0 ? $consumerPrice : ($okalaOrig > 0 ? $okalaOrig : $rawOkalaPrice))
+            : $rawOkalaPrice;
 
-        // Final suggested price is bounded by MRP ceiling
-        $suggestedPrice = ($consumerPrice > 0) ? min($formulaPrice, $maxDiscountedPrice) : $formulaPrice;
-        $suggestedPrice = round($suggestedPrice / 100) * 100; // Round to nearest 100 Toman
+        $validComp = array_filter([$effSnapp, $effOkala], fn($p) => $p > 0);
+        $lowestComp = !empty($validComp) ? min($validComp) : 0.0;
 
-        $realMarginAtSuggested = ($coreCost > 0) ? ((($suggestedPrice / $taxFactor) - $coreCost) / $coreCost) * 100.0 : 0.0;
+        // Competitive target pricing (2% to 6% lower)
+        $targetMin = 0.0;
+        $targetMax = 0.0;
+        $competitivePrice = 0.0;
+
+        if ($lowestComp > 0) {
+            $targetMin = round($lowestComp * (1.0 - (self::TARGET_DISCOUNT_MAX / 100.0)));
+            $targetMax = round($lowestComp * (1.0 - (self::TARGET_DISCOUNT_MIN / 100.0)));
+            // Recommended target is 4% cheaper (in the middle of the 2% to 6% bracket)
+            $competitivePrice = round($lowestComp * (1.0 - 0.04));
+        }
+
+        // Store formula price (cost + desired profit + tax)
+        $profitFormulaPrice = $coreCost * (1.0 + ($desiredProfitPercent / 100.0)) * $taxFactor;
+
+        // Detect Mandatory Loss: cost exceeds competitive price ceiling
+        $isMandatoryLoss = false;
+        if ($lowestComp > 0 && $targetMax > 0) {
+            $isMandatoryLoss = ($buyPrice > $targetMax || $coreCost > ($targetMax / $taxFactor));
+        }
+
+        // Selected suggested price prioritizes competitive pricing if competitors exist
+        if ($lowestComp > 0) {
+            $suggested = $competitivePrice;
+        } else {
+            $maxDiscountedPrice = $consumerPrice > 0 ? ($consumerPrice * (1.0 - ($targetDiscountPercent / 100.0))) : $profitFormulaPrice;
+            $suggested = ($consumerPrice > 0) ? min($profitFormulaPrice, $maxDiscountedPrice) : $profitFormulaPrice;
+        }
+
+        // Ensure price does not breach Consumer Price (MRP)
+        if ($consumerPrice > 0 && $suggested > $consumerPrice) {
+            $suggested = $consumerPrice;
+        }
+
+        $suggested = round($suggested / 100) * 100; // Round to nearest 100 Toman
+
+        $realMarginAtSuggested = ($coreCost > 0) 
+            ? ((($suggested / $taxFactor) - $coreCost) / $coreCost) * 100.0 
+            : 0.0;
 
         return [
-            'suggested_price' => $suggestedPrice,
-            'core_cost' => round($coreCost),
-            'real_profit_margin' => round($realMarginAtSuggested, 2),
-            'discount_from_mrp' => ($consumerPrice > 0) ? round((($consumerPrice - $suggestedPrice) / $consumerPrice) * 100, 1) : 0,
-            'is_constrained_by_mrp' => ($suggestedPrice < $formulaPrice)
+            'suggested_price'       => $suggested,
+            'core_cost'             => round($coreCost),
+            'buy_price'             => round($buyPrice),
+            'lowest_competitor'     => $lowestComp > 0 ? $lowestComp : null,
+            'target_price_min'      => $targetMin > 0 ? $targetMin : null,
+            'target_price_max'      => $targetMax > 0 ? $targetMax : null,
+            'is_mandatory_loss'     => $isMandatoryLoss,
+            'real_profit_margin'    => round($realMarginAtSuggested, 2),
+            'discount_from_mrp'     => ($consumerPrice > 0) ? round((($consumerPrice - $suggested) / $consumerPrice) * 100, 1) : 0,
+            'discount_from_lowest'  => ($lowestComp > 0) ? round((($lowestComp - $suggested) / $lowestComp) * 100, 1) : 0,
+            'is_constrained_by_mrp' => ($consumerPrice > 0 && $suggested >= $consumerPrice)
         ];
     }
 }

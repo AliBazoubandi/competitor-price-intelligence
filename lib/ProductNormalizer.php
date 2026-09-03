@@ -43,6 +43,12 @@ class ProductNormalizer
             $discountedPrice = $basePrice;
         }
 
+        if ($discountPct > 0 && $basePrice > 0 && $discountedPrice >= $basePrice) {
+            $discountedPrice = round($basePrice * (1.0 - ($discountPct / 100.0)));
+        } elseif ($discountPct > 0 && $discountedPrice > 0 && $basePrice <= $discountedPrice) {
+            $basePrice = round($discountedPrice / (1.0 - ($discountPct / 100.0)));
+        }
+
         if ($discountPct <= 0 && $basePrice > 0 && $discountedPrice < $basePrice) {
             $discountPct = (int) round((($basePrice - $discountedPrice) / $basePrice) * 100);
         }
@@ -110,6 +116,13 @@ class ProductNormalizer
         }
         if ($discountedPrice <= 0 && $basePrice > 0) {
             $discountedPrice = $basePrice;
+        }
+
+        // Fix: If competitor reports discount percentage, compute true discounted price
+        if ($discountPct > 0 && $basePrice > 0 && $discountedPrice >= $basePrice) {
+            $discountedPrice = round($basePrice * (1.0 - ($discountPct / 100.0)));
+        } elseif ($discountPct > 0 && $discountedPrice > 0 && $basePrice <= $discountedPrice) {
+            $basePrice = round($discountedPrice / (1.0 - ($discountPct / 100.0)));
         }
 
         if ($discountPct <= 0 && $basePrice > 0 && $discountedPrice < $basePrice) {

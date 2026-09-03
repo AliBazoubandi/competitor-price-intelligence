@@ -584,11 +584,13 @@ SQL;
      */
     public static function mapErpRow(array $row): array
     {
+        $buyPrice = (float) ($row['SelectedPriceWithoutVat_Last'] ?? $row['TaminLastPriceWithoutVat'] ?? $row['ElamiehWithoutVat'] ?? $row['قیمت تامین'] ?? 0);
         return [
             'my_product_code' => (string) ($row['GoodsCode'] ?? $row['کد کالا'] ?? ''),
             'product_name'    => (string) ($row['GoodsName'] ?? $row['نام کالا'] ?? ''),
             'company_price'   => (float)  ($row['OrderSaleVithVat'] ?? $row['قیمت فروش پیشنهادی با مالیات'] ?? 0),
             'consumer_price'  => (float)  ($row['UserPriceWithVat'] ?? $row['قیمت مصرف کننده با مالیات'] ?? 0),
+            'buy_price'       => $buyPrice,
             'barcode'         => (string) ($row['BarCode'] ?? $row['بارکد 123 پیش فرض'] ?? ''),
             'brand_name'      => (string) ($row['BrandName'] ?? $row['نام برند'] ?? ''),
             'category_name'   => (string) ($row['GoodsGroupPath'] ?? $row['گروه کالایی'] ?? 'عمومی'),
@@ -621,8 +623,8 @@ SQL;
 
         // Prepared statement for varanegar
         $sqlVaranegar = "INSERT INTO varanegar 
-            (my_product_code, product_name, company_price, consumer_price)
-            VALUES (?, ?, ?, ?);";
+            (my_product_code, product_name, company_price, consumer_price, buy_price)
+            VALUES (?, ?, ?, ?, ?);";
 
         $stmtVaranegar = $conn->prepare($sqlVaranegar);
 
@@ -637,6 +639,7 @@ SQL;
             $brand    = $p['brand_name'] ?? '';
             $compPr   = (float) ($p['company_price'] ?? 0);
             $consPr   = (float) ($p['consumer_price'] ?? 0);
+            $buyPr    = (float) ($p['buy_price'] ?? 0);
 
             if ($stmtMapping) {
                 $stmtMapping->bind_param('sssss', $code, $name, $category, $barcode, $brand);
@@ -644,7 +647,7 @@ SQL;
             }
 
             if ($stmtVaranegar) {
-                $stmtVaranegar->bind_param('ssdd', $code, $name, $compPr, $consPr);
+                $stmtVaranegar->bind_param('ssddd', $code, $name, $compPr, $consPr, $buyPr);
                 if ($stmtVaranegar->execute()) {
                     $synced++;
                 } else {
