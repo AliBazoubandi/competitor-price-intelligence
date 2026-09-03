@@ -4,5 +4,11 @@
         "snap_product_code": "4085632",
         "okala_product_code": "1225",
         "updated_at": "2026-08-31 12:20:21"
+    },
+    "9900567": {
+        "my_product_code": "9900567",
+        "snap_product_code": null,
+        "okala_product_code": "191885",
+        "updated_at": "2026-09-03 09:36:11"
     }
 }

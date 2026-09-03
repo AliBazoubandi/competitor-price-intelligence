@@ -525,8 +525,20 @@
                 </div>
             </div>
 
-            <!-- Matcher Search & Product Picker -->
-            <div class="dedicated-search-panel" style="border-top: 3.5px solid var(--c-lime);">
+            <!-- Matcher Mode Sub-Navigation -->
+            <div class="analytics-subnav-bar" style="margin-bottom: 1.5rem;">
+                <button type="button" class="analytics-tab-btn active" id="btnMatcherModeSingle" data-matcher-mode="single">
+                    <span>⚡</span> تطبیق تکی هوشمند کالاها
+                </button>
+                <button type="button" class="analytics-tab-btn" id="btnMatcherModeBulk" data-matcher-mode="bulk">
+                    <span>📊</span> تطبیق دسته‌جمعی با اکسل (اکسپورت و ایمپورت)
+                </button>
+            </div>
+
+            <!-- MODE 1: SINGLE SMART MATCHER -->
+            <div id="matcherModeSingleView">
+                <!-- Matcher Search & Product Picker -->
+                <div class="dedicated-search-panel" style="border-top: 3.5px solid var(--c-lime);">
                 <div class="search-input-wrapper">
                     <div class="search-input-container">
                         <span class="search-input-icon">🎯</span>
@@ -629,6 +641,225 @@
                             <span class="icon"><img src="assests/store-okala.png" alt="Okala" style="width: 48px; height: 48px; object-fit: contain;"></span>
                             <p>کالای داخلی را انتخاب کنید تا کاندیداهای اکالا ارزیابی و رتبه‌بندی شوند.</p>
                         </div>
+                    </div>
+                </div> <!-- /.platform-column okala-col -->
+            </div> <!-- /.comparison-grid -->
+        </div> <!-- /#matcherModeSingleView -->
+
+        <!-- MODE 2: BULK EXCEL MATCHER -->
+            <div id="matcherModeBulkView" style="display: none;">
+                <!-- OPTION A: INTELLIGENT AUTO-MATCHER WITH MANUAL REVIEW QUEUE -->
+                <div class="automatch-panel">
+                    <div class="card-header-clean">
+                        <span class="card-title-icon">⚡</span>
+                        <div>
+                            <h3 class="card-title">موتور تطبیق هوشمند خودکار و صف تایید دستی کالاها</h3>
+                            <p class="card-subtitle">الگوریتم ۴گانه با آستانه‌های هوشمند: <strong>بالای ۹۰٪</strong> تطبیق قطعی و ثبت خودکار در سیستم، <strong>۶۰٪ تا ۹۰٪</strong> ارسال به صف بررسی دستی جهت تایید شما، و <strong>زیر ۶۰٪</strong> رد و غیرقابل قبول.</p>
+                        </div>
+                    </div>
+
+                    <div class="automatch-control-bar">
+                        <div style="display: flex; align-items: center; gap: 0.5rem;">
+                            <label for="autoMatchBatchLimit" style="font-size: 0.88rem; font-weight: 700; color: var(--color-text-muted);">تعداد کالای کاتالوگ در این دسته:</label>
+                            <select id="autoMatchBatchLimit" class="form-select-dark" style="padding: 0.45rem 1rem; border-radius: var(--radius-sm); font-size: 0.88rem; font-weight: 700;">
+                                <option value="10" selected>۱۰ کالا</option>
+                                <option value="25">۲۵ کالا</option>
+                                <option value="50">۵۰ کالا</option>
+                            </select>
+                        </div>
+                        <button type="button" class="btn btn-primary" id="btnRunAutoMatcher" style="font-weight: 800;">
+                            <span>⚡</span> شروع تطبیق خودکار هوشمند کاتالوگ
+                        </button>
+                    </div>
+
+                    <!-- Progress Indicator -->
+                    <div id="autoMatchProgressWrap" class="automatch-progress-wrap" style="display: none;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.85rem; font-weight: 700;">
+                            <span id="autoMatchProgressStatus" style="color: var(--c-lime);">در حال ارسال درخواست و استعلام زنده از اسنپ و اکالا...</span>
+                            <span id="autoMatchProgressPct">۰٪</span>
+                        </div>
+                        <div class="automatch-progress-bar">
+                            <div id="autoMatchProgressFill" class="automatch-progress-fill"></div>
+                        </div>
+                        <p style="font-size: 0.78rem; color: var(--color-text-muted); margin: 0;">لطفاً شکیبا باشید؛ سیستم به ازای هر کالا همزمان قیمت‌ها، عناوین و کدهای اسنپ و اکالا را پردازش و امتیازدهی می‌کند.</p>
+                    </div>
+
+                    <!-- Metric Summary -->
+                    <div id="autoMatchMetricsWrap" class="bulk-stats-summary" style="display: none; margin-top: 1.25rem;">
+                        <div class="bulk-stat-pill">
+                            <span class="bsp-label">کل ارزیابی‌شده:</span>
+                            <span class="bsp-value" id="autoStatTotal">۰</span>
+                        </div>
+                        <div class="bulk-stat-pill success">
+                            <span class="bsp-label">تطبیق خودکار (≥ ۹۰٪):</span>
+                            <span class="bsp-value" id="autoStatAutoMatched">۰</span>
+                        </div>
+                        <div class="bulk-stat-pill warning">
+                            <span class="bsp-label">صف تایید دستی (۶۰٪ تا ۹۰٪):</span>
+                            <span class="bsp-value" id="autoStatReviewRequired">۰</span>
+                        </div>
+                        <div class="bulk-stat-pill" style="border-color: rgba(244, 63, 94, 0.4); color: #FDA4AF;">
+                            <span class="bsp-label">رد شده (< ۶۰٪):</span>
+                            <span class="bsp-value" id="autoStatNotFound">۰</span>
+                        </div>
+                    </div>
+
+                    <!-- Manual Review Queue Section -->
+                    <div id="autoMatchReviewQueueSection" style="display: none; margin-top: 1.5rem;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.85rem; flex-wrap: wrap; gap: 0.6rem;">
+                            <h4 style="font-size: 0.98rem; font-weight: 800; color: #FBBF24; display: flex; align-items: center; gap: 0.4rem; margin: 0;">
+                                <span>📋</span> صف کالاهای نیازمند بررسی و تایید شما (امتیاز ۶۰٪ تا ۹۰٪)
+                            </h4>
+                            <div style="display: flex; align-items: center; gap: 0.85rem;">
+                                <span style="font-size: 0.8rem; color: var(--color-text-muted);">با کلیک روی «تایید و اتصال»، کالا فوراً در پایگاه داده ذخیره می‌شود.</span>
+                                <button type="button" id="btnConfirmAllReviewQueue" class="btn-primary" style="padding: 0.4rem 0.9rem; font-size: 0.8rem; background: var(--c-lime); color: #001A1D; font-weight: 800; border: none; border-radius: var(--radius-sm); cursor: pointer; transition: all var(--transition-fast);">
+                                    ⚡ تایید همه موارد صف
+                                </button>
+                            </div>
+                        </div>
+                        <div id="autoMatchReviewQueueList" class="review-queue-list"></div>
+                    </div>
+
+                    <!-- Auto-Matched Success Section -->
+                    <div id="autoMatchSuccessSection" style="display: none; margin-top: 1.5rem;">
+                        <h4 style="font-size: 0.98rem; font-weight: 800; color: var(--c-lime); display: flex; align-items: center; gap: 0.4rem; margin-bottom: 0.85rem;">
+                            <span>✅</span> کالاهای تطبیق‌یافته خودکار (امتیاز بالای ۹۰٪ - مستقیماً ثبت شدند)
+                        </h4>
+                        <div class="table-scroll-wrap">
+                            <table class="table-analytics">
+                                <thead>
+                                    <tr>
+                                        <th>کد کالا</th>
+                                        <th>نام کالا</th>
+                                        <th>برند</th>
+                                        <th>تطبیق اسنپ</th>
+                                        <th>تطبیق اکالا</th>
+                                        <th>وضعیت</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="autoMatchSuccessTableBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- SECTION DIVIDER -->
+                <div style="display: flex; align-items: center; gap: 1rem; margin: 2rem 0;">
+                    <div style="flex: 1; height: 1px; background: var(--color-border);"></div>
+                    <span style="font-size: 0.85rem; font-weight: 700; color: var(--color-text-muted);">یا بارگذاری و ثبت مستقیم از طریق فایل اکسل</span>
+                    <div style="flex: 1; height: 1px; background: var(--color-border);"></div>
+                </div>
+
+                <div class="bulk-matcher-grid">
+                    <!-- Step 1: Download Templates Card -->
+                    <div class="card-analytics bulk-step-card">
+                        <div class="card-header-clean">
+                            <span class="card-title-icon">📥</span>
+                            <div>
+                                <h3 class="card-title">مرحله ۱: دریافت قالب اکسل و اطلاعات کاتالوگ</h3>
+                                <p class="card-subtitle">می‌توانید قالب خالی را دریافت کرده یا فایل کاتالوگ با کدهای تطبیق‌یافته فعلی را دانلود نمایید.</p>
+                            </div>
+                        </div>
+                        <div class="bulk-template-actions">
+                            <a href="api/index.php?route=download-matcher-template" class="btn btn-secondary btn-template-download" target="_blank" title="دانلود قالب خالی با ساختار استاندارد ستون‌ها">
+                                <span>📄</span> دانلود قالب خالی اکسل (.XLS)
+                            </a>
+                            <a href="api/index.php?route=download-matcher-catalog" class="btn btn-primary btn-template-download" target="_blank" title="دانلود کل کالاهای کاتالوگ به همراه کدهای جاری جهت تکمیل و ویرایش سریع">
+                                <span>📑</span> دانلود اکسل کل کالاها با کدهای جاری (تکمیل نواقص)
+                            </a>
+                        </div>
+                        <div class="bulk-guide-box">
+                            <h4>📌 راهنمای ستون‌های فایل اکسل / CSV:</h4>
+                            <ul>
+                                <li><strong>کد کالای ما (الزامی):</strong> کد داخلی کالا در سیستم شما (مثال: <code>9901135</code>).</li>
+                                <li><strong>نام کالا (اختیاری):</strong> عنوان کالا جهت راهنمای دیداری اپراتور.</li>
+                                <li><strong>کد اسنپ اکسپرس (اختیاری):</strong> شناسه عددی کالا در اسنپ (مثال: <code>4085632</code>). در صورت خالی بودن بدون تغییر می‌ماند.</li>
+                                <li><strong>کد اکالا (اختیاری):</strong> شناسه عددی کالا در اکالا (مثال: <code>1225</code>). در صورت خالی بودن بدون تغییر می‌ماند.</li>
+                            </ul>
+                        </div>
+                    </div>
+
+                    <!-- Step 2: Upload File Card -->
+                    <div class="card-analytics bulk-step-card">
+                        <div class="card-header-clean">
+                            <span class="card-title-icon">📤</span>
+                            <div>
+                                <h3 class="card-title">مرحله ۲: بارگذاری فایل تکمیل‌شده و ثبت در سیستم</h3>
+                                <p class="card-subtitle">فایل اکسل (.xlsx / .xls) یا فایل متنی (.csv) را به کادر زیر بکشید یا انتخاب کنید.</p>
+                            </div>
+                        </div>
+                        <div class="bulk-dropzone" id="bulkMatcherDropzone">
+                            <div class="bulk-dropzone-inner">
+                                <span class="dropzone-icon">📁</span>
+                                <h4>فایل اکسل یا CSV را اینجا رها کنید</h4>
+                                <p>یا برای انتخاب فایل کلیک کنید (حداکثر ۱۰ مگابایت)</p>
+                                <input type="file" id="bulkMatcherFileInput" accept=".xlsx,.xls,.csv,.txt" style="display: none;">
+                                <button type="button" class="btn btn-secondary" id="bulkMatcherBrowseBtn">انتخاب فایل از سیستم</button>
+                                <div class="dropzone-selected-file" id="bulkSelectedFileInfo" style="display: none;">
+                                    <span class="file-icon">📊</span>
+                                    <span class="file-name" id="bulkSelectedFileName">—</span>
+                                    <span class="file-size" id="bulkSelectedFileSize">—</span>
+                                    <button type="button" class="file-remove-btn" id="bulkRemoveFileBtn" title="حذف فایل">✕</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div style="margin-top: 1.25rem; display: flex; justify-content: flex-end;">
+                            <button type="button" class="btn btn-primary" id="bulkMatcherUploadBtn" disabled style="padding: 0.75rem 2rem; font-size: 0.95rem;">
+                                <span>⚡</span> شروع و ثبت تطبیق‌های دسته‌جمعی
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Step 3: Results & Preview Section -->
+                <div class="card-analytics" id="bulkMatcherResultsCard" style="display: none; margin-top: 1.5rem;">
+                    <div class="card-header-clean">
+                        <span class="card-title-icon">📊</span>
+                        <div>
+                            <h3 class="card-title">نتیجه و گزارش پردازش تطبیق دسته‌جمعی</h3>
+                            <p class="card-subtitle" id="bulkResultsSubtitle">خلاصه عملیات پردازش ردیف‌ها و انتساب کدهای رقبا</p>
+                        </div>
+                    </div>
+
+                    <!-- Result Metric Badges -->
+                    <div class="kpi-grid" style="grid-template-columns: repeat(4, 1fr); margin-bottom: 1.25rem;">
+                        <div class="kpi-card" style="border-top-color: var(--color-brand);">
+                            <div class="kpi-label">کل ردیف‌های فایل</div>
+                            <div class="kpi-value" id="bulkResTotalRows">۰</div>
+                        </div>
+                        <div class="kpi-card" style="border-top-color: var(--c-lime);">
+                            <div class="kpi-label">تطبیق‌های موفق و بروزرسانی‌شده</div>
+                            <div class="kpi-value" id="bulkResUpdatedCount" style="color: var(--c-lime);">۰</div>
+                        </div>
+                        <div class="kpi-card" style="border-top-color: var(--color-border-hover);">
+                            <div class="kpi-label">بدون تغییر / صرف‌نظر شده</div>
+                            <div class="kpi-value" id="bulkResSkippedCount">۰</div>
+                        </div>
+                        <div class="kpi-card" style="border-top-color: var(--c-coral);">
+                            <div class="kpi-label">ردیف‌های نامعتبر یا خطا</div>
+                            <div class="kpi-value" id="bulkResErrorCount" style="color: var(--c-coral);">۰</div>
+                        </div>
+                    </div>
+
+                    <!-- Warning/Error Alerts if any -->
+                    <div id="bulkErrorsContainer" style="display: none; margin-bottom: 1.25rem;"></div>
+
+                    <!-- Preview Table of Updated Items -->
+                    <div class="table-scroll-wrap" style="max-height: 400px; overflow-y: auto;">
+                        <table class="main-data-table" id="bulkPreviewTable">
+                            <thead>
+                                <tr>
+                                    <th style="width: 120px;">کد کالای ما</th>
+                                    <th>نام کالا</th>
+                                    <th style="width: 160px;">کد اسنپ اکسپرس</th>
+                                    <th style="width: 160px;">کد اکالا</th>
+                                    <th style="width: 130px;">وضعیت</th>
+                                </tr>
+                            </thead>
+                            <tbody id="bulkPreviewTableBody">
+                                <!-- Populated via JS -->
+                            </tbody>
+                        </table>
                     </div>
                 </div>
             </div>
@@ -752,34 +983,43 @@
                         <span class="kpi-icon">📦</span>
                     </div>
                     <div class="kpi-value" id="kpiTotalItems">۰</div>
-                    <div class="kpi-meta">بر اساس کاتالوگ جاری ERP</div>
+                    <div class="kpi-meta">کاتالوگ جاری سیستم</div>
                 </div>
 
-                <div class="analytics-kpi-card kpi-lime">
+                <div class="analytics-kpi-card kpi-purple" style="border-top: 3px solid #EF4444;">
                     <div class="kpi-header">
-                        <span class="kpi-title">میانگین سود واقعی</span>
-                        <span class="kpi-icon">📈</span>
+                        <span class="kpi-title">اقلام زیان اجباری</span>
+                        <span class="kpi-icon">⚠️</span>
                     </div>
-                    <div class="kpi-value highlight-lime" id="kpiAvgRealProfit">۰٪</div>
-                    <div class="kpi-meta">پس از کسر هزینه‌های زنجیره و مالیات</div>
+                    <div class="kpi-value highlight-coral" id="kpiMandatoryLossCount">۰</div>
+                    <div class="kpi-meta">قیمت تامین > سقف رقابتی (۲٪ تا ۶٪-)</div>
                 </div>
 
-                <div class="analytics-kpi-card kpi-amber">
+                <div class="analytics-kpi-card kpi-lime" style="border-top: 3px solid var(--c-lime);">
                     <div class="kpi-header">
-                        <span class="kpi-title">میانگین شکاف سود</span>
-                        <span class="kpi-icon">⚖️</span>
+                        <span class="kpi-title">محدوده بهینه رقابتی</span>
+                        <span class="kpi-icon">🎯</span>
                     </div>
-                    <div class="kpi-value highlight-amber" id="kpiAvgMarginGap">۰٪</div>
-                    <div class="kpi-meta">اختلاف سود اسمی و سود واقعی</div>
+                    <div class="kpi-value highlight-lime" id="kpiOptimalCount">۰</div>
+                    <div class="kpi-meta">۲٪ تا ۶٪ ارزان‌تر از کمترین رقیب</div>
                 </div>
 
                 <div class="analytics-kpi-card kpi-coral">
                     <div class="kpi-header">
-                        <span class="kpi-title">گران‌تر از رقبا</span>
+                        <span class="kpi-title">بالاتر از هدف رقابتی</span>
                         <span class="kpi-icon">🔴</span>
                     </div>
                     <div class="kpi-value highlight-coral" id="kpiOverpricedCount">۰</div>
-                    <div class="kpi-meta">قیمت ما > ۲٪ بالاتر از اسنپ/اکالا</div>
+                    <div class="kpi-meta">گران‌تر یا کمتر از ۲٪ ارزان‌تر از رقیب</div>
+                </div>
+
+                <div class="analytics-kpi-card kpi-amber">
+                    <div class="kpi-header">
+                        <span class="kpi-title">میانگین سود واقعی</span>
+                        <span class="kpi-icon">📈</span>
+                    </div>
+                    <div class="kpi-value highlight-amber" id="kpiAvgRealProfit">۰٪</div>
+                    <div class="kpi-meta">پس از کسر هزینه زنجیره و مالیات</div>
                 </div>
 
                 <div class="analytics-kpi-card kpi-magenta">
@@ -789,15 +1029,6 @@
                     </div>
                     <div class="kpi-value highlight-magenta" id="kpiClampedCount">۰</div>
                     <div class="kpi-meta">محدود شده با قیمت مصرف‌کننده (MRP)</div>
-                </div>
-
-                <div class="analytics-kpi-card kpi-purple">
-                    <div class="kpi-header">
-                        <span class="kpi-title">اقلام زیان‌ده واقعی</span>
-                        <span class="kpi-icon">⚠️</span>
-                    </div>
-                    <div class="kpi-value highlight-coral" id="kpiLossCount">۰</div>
-                    <div class="kpi-meta">حاشیه سود خالص منفی</div>
                 </div>
             </div>
 
@@ -882,58 +1113,58 @@
                  ========================================== -->
             <div class="analytics-tab-view" id="analyticsTabAlerts">
                 <div class="alerts-cards-grid">
+                    <div class="alert-action-card border-mandatory-loss" data-alert-filter="mandatory_loss">
+                        <div class="aac-top">
+                            <span class="aac-title">⚠️ اقلام زیان اجباری (تامین > سقف رقابتی)</span>
+                            <span class="aac-badge badge-mandatory-loss" id="alertCountMandatoryLoss">۰ کالا</span>
+                        </div>
+                        <p class="aac-desc">کالاهایی که برای ارزان‌ترین بودن (۲٪ تا ۶٪ ارزان‌تر از رقبا) باید کمتر از بهای تامین فروخته شوند و نیازمند مذاکره خرید یا خروج هستند.</p>
+                        <button class="btn btn-secondary aac-btn">مشاهده اقلام زیان اجباری ←</button>
+                    </div>
+
+                    <div class="alert-action-card border-lime" data-alert-filter="optimal">
+                        <div class="aac-top">
+                            <span class="aac-title">🟢 محدوده بهینه رقابتی (۲٪ تا ۶٪ ارزان‌تر)</span>
+                            <span class="aac-badge badge-emerald" id="alertCountOptimal">۰ کالا</span>
+                        </div>
+                        <p class="aac-desc">کالاهایی که دقیقاً در پنجره استاندارد استراتژی قیمت‌گذاری شرکت (ارزان‌ترین رقیب با فاصله ۲ تا ۶ درصد) قرار دارند.</p>
+                        <button class="btn btn-secondary aac-btn">مشاهده اقلام محدوده بهینه ←</button>
+                    </div>
+
                     <div class="alert-action-card border-coral" data-alert-filter="overpriced">
                         <div class="aac-top">
-                            <span class="aac-title">گران‌تر از رقبا (+۲٪ بالاتر)</span>
+                            <span class="aac-title">🔴 بالاتر از هدف رقابتی (نیاز به کاهش)</span>
                             <span class="aac-badge" id="alertCountOverpriced">۰ کالا</span>
                         </div>
-                        <p class="aac-desc">کالاهایی که قیمت فروش ما از کمترین قیمت اسنپ یا اکالا بالاتر است و ریسک از دست دادن فروش دارند.</p>
+                        <p class="aac-desc">کالاهایی که قیمت ما گران‌تر است یا حداقل ۲٪ ارزان‌تر از کمترین قیمت اسنپ/اکالا نیست و ریسک از دست دادن فروش دارند.</p>
                         <button class="btn btn-secondary aac-btn">مشاهده و فیلتر اقلام گران‌تر ←</button>
                     </div>
 
-                    <div class="alert-action-card border-lime" data-alert-filter="underpriced">
+                    <div class="alert-action-card border-magenta" data-alert-filter="too_cheap">
                         <div class="aac-top">
-                            <span class="aac-title">ارزان‌تر از رقبا (فرصت رقابتی)</span>
-                            <span class="aac-badge badge-emerald" id="alertCountUnderpriced">۰ کالا</span>
+                            <span class="aac-title">🔵 بیش از ۶٪ ارزان‌تر (فرصت افزایش قیمت)</span>
+                            <span class="aac-badge badge-okala" id="alertCountTooCheap">۰ کالا</span>
                         </div>
-                        <p class="aac-desc">کالاهایی که قیمت ما پایین‌تر و رقابتی‌تر از رقباست و می‌توان در کمپین‌های بازاریابی روی آن‌ها تمرکز کرد.</p>
-                        <button class="btn btn-secondary aac-btn">مشاهده اقلام رقابتی ←</button>
+                        <p class="aac-desc">کالاهایی که تخفیف بیش از حد مجاز خورده‌اند و می‌توان بدون از دست دادن رتبه ارزان‌ترین رقیب، قیمت آن‌ها را افزایش داد.</p>
+                        <button class="btn btn-secondary aac-btn">مشاهده اقلام با تخفیف مازاد ←</button>
                     </div>
 
                     <div class="alert-action-card border-magenta" data-alert-filter="clamped">
                         <div class="aac-top">
-                            <span class="aac-title">چسبیده به سقف مصرف‌کننده (MRP)</span>
+                            <span class="aac-title">🛑 چسبیده به سقف مصرف‌کننده (MRP)</span>
                             <span class="aac-badge badge-okala" id="alertCountClamped">۰ کالا</span>
                         </div>
-                        <p class="aac-desc">کالاهایی که به سقف قیمت درج شده روی کالا خورده‌اند و امکان افزایش قیمت فروش شرکت بدون تغییر قیمت مصرف‌کننده وجود ندارد.</p>
+                        <p class="aac-desc">کالاهایی که به سقف قیمت درج شده روی کالا خورده‌اند و امکان افزایش قیمت فروش بدون تغییر قیمت مصرف‌کننده وجود ندارد.</p>
                         <button class="btn btn-secondary aac-btn">مشاهده اقلام سقف MRP ←</button>
                     </div>
 
                     <div class="alert-action-card border-red" data-alert-filter="loss">
                         <div class="aac-top">
-                            <span class="aac-title">زیان‌ده واقعی (سود خالص منفی)</span>
+                            <span class="aac-title">زیان‌ده خالص (سود واقعی منفی)</span>
                             <span class="aac-badge badge-snapp" id="alertCountLoss">۰ کالا</span>
                         </div>
                         <p class="aac-desc">کالاهایی که قیمت فروش آن‌ها پس از کسر مالیات، کرایه حمل و هزینه‌های انبارداری کمتر از بهای تامین است.</p>
                         <button class="btn btn-secondary aac-btn">مشاهده اقلام زیان‌ده ←</button>
-                    </div>
-
-                    <div class="alert-action-card border-amber" data-alert-filter="high_gap">
-                        <div class="aac-top">
-                            <span class="aac-title">شکاف سود بالای ۱۰ درصد</span>
-                            <span class="aac-badge badge-amber" id="alertCountHighGap">۰ کالا</span>
-                        </div>
-                        <p class="aac-desc">کالاهایی با انحراف معنادار بین حاشیه سود پیش‌بینی شده در نرم‌افزار و سود واقعی محقق شده.</p>
-                        <button class="btn btn-secondary aac-btn">مشاهده اقلام شکاف بالا ←</button>
-                    </div>
-
-                    <div class="alert-action-card border-purple" data-alert-filter="suspicious">
-                        <div class="aac-top">
-                            <span class="aac-title">داده‌های مشکوک ERP</span>
-                            <span class="aac-badge badge-purple" id="alertCountSuspicious">۰ کالا</span>
-                        </div>
-                        <p class="aac-desc">کالاهایی با قیمت صفر، قیمت مصرف‌کننده کمتر از بهای خرید، یا نقص بارکد جهت بازبینی و اصلاح در سیستم مالی.</p>
-                        <button class="btn btn-secondary aac-btn">مشاهده داده‌های مشکوک ←</button>
                     </div>
                 </div>
             </div>
@@ -959,12 +1190,14 @@
                                 <option value="">همه برندها</option>
                             </select>
 
-                            <select id="analyticsStatusFilter" class="pagination-select" style="min-width: 150px;">
+                            <select id="analyticsStatusFilter" class="pagination-select" style="min-width: 160px;">
                                 <option value="all">همه وضعیت‌ها</option>
-                                <option value="overpriced">🔴 گران‌تر از رقبا</option>
-                                <option value="underpriced">🟢 ارزان‌تر از رقبا</option>
+                                <option value="mandatory_loss">⚠️ زیان اجباری (تامین > سقف رقابتی)</option>
+                                <option value="optimal">🟢 محدوده بهینه (۲٪ تا ۶٪ ارزان‌تر)</option>
+                                <option value="overpriced">🔴 بالاتر از هدف رقابتی</option>
+                                <option value="too_cheap">🔵 بیش از ۶٪ ارزان‌تر</option>
                                 <option value="clamped">🛑 چسبیده به سقف MRP</option>
-                                <option value="loss">⚠️ زیان‌ده واقعی</option>
+                                <option value="loss">⚠️ زیان‌ده خالص</option>
                                 <option value="high_gap">📊 شکاف سود بالای ۱۰٪</option>
                                 <option value="suspicious">🔍 داده مشکوک</option>
                             </select>
@@ -975,8 +1208,10 @@
                     <div class="quick-chips" id="analyticsActiveFilterChips">
                         <span>فیلترهای سریع:</span>
                         <button class="chip active" data-filter="all">همه</button>
-                        <button class="chip" data-filter="overpriced">🔴 گران‌تر از رقبا</button>
-                        <button class="chip" data-filter="underpriced">🟢 ارزان‌تر از رقبا</button>
+                        <button class="chip chip-mandatory-loss" data-filter="mandatory_loss">⚠️ زیان اجباری</button>
+                        <button class="chip" data-filter="optimal">🟢 بهینه (۲٪ تا ۶٪-)</button>
+                        <button class="chip" data-filter="overpriced">🔴 بالاتر از هدف</button>
+                        <button class="chip" data-filter="too_cheap">🔵 بیش از ۶٪ ارزان‌تر</button>
                         <button class="chip" data-filter="clamped">🛑 سقف MRP</button>
                         <button class="chip" data-filter="loss">⚠️ زیان‌ده</button>
                     </div>
@@ -992,9 +1227,10 @@
                                     <th data-sort="category">گروه <span class="sort-icon">⇅</span></th>
                                     <th data-sort="sale_price">قیمت فروش ما <span class="sort-icon">⇅</span></th>
                                     <th data-sort="consumer_price">قیمت مصرف‌کننده <span class="sort-icon">⇅</span></th>
-                                    <th data-sort="core_cost">هسته هزینه <span class="sort-icon">⇅</span></th>
-                                    <th data-sort="real_profit_margin">سود واقعی فعلی <span class="sort-icon">⇅</span></th>
-                                    <th data-sort="margin_gap">شکاف سود <span class="sort-icon">⇅</span></th>
+                                    <th data-sort="buy_price">بهای تامین <span class="sort-icon">⇅</span></th>
+                                    <th data-sort="lowest_competitor_price">کمترین رقیب <span class="sort-icon">⇅</span></th>
+                                    <th>هدف (۲٪ تا ۶٪-)</th>
+                                    <th data-sort="real_profit_margin">سود واقعی <span class="sort-icon">⇅</span></th>
                                     <th data-sort="snapp_price">قیمت اسنپ <span class="sort-icon">⇅</span></th>
                                     <th data-sort="okala_price">قیمت اکالا <span class="sort-icon">⇅</span></th>
                                     <th>وضعیت رقابتی</th>
@@ -1045,7 +1281,7 @@
                     <div class="calc-header">
                         <div>
                             <h3 class="calc-title">شبیه‌ساز و محاسبه‌گر قیمت پیشنهادی هوشمند</h3>
-                            <p class="calc-subtitle">محاسبه قیمت بهینه فروش و حاشیه سود محقق شده تحت قید سقف قیمت مصرف‌کننده (MRP)</p>
+                            <p class="calc-subtitle">استراتژی هوشمند ارزان‌ترین رقیب: قیمت‌گذاری ۲٪ تا ۶٪ ارزان‌تر از کمترین رقیب، تحت سقف مصرف‌کننده (MRP) و پایش زیان اجباری</p>
                         </div>
                     </div>
 
@@ -1086,10 +1322,18 @@
                             <h4 class="calc-card-title">نتیجه و پیشنهاد موتور قیمت‌گذاری</h4>
                             <div class="calc-empty-hint" id="calcEmptyHint">
                                 <span>💡</span>
-                                <p>کالای مورد نظر را از کادر روبرو انتخاب کنید تا قیمت پیشنهادی و تحلیل اثرات حاشیه سود محاسبه شود.</p>
+                                <p>کالای مورد نظر را از کادر روبرو انتخاب کنید تا قیمت پیشنهادی رقابتی و بررسی زیان اجباری محاسبه شود.</p>
                             </div>
 
                             <div class="calc-result-content hidden" id="calcResultContent">
+                                <div class="calc-res-item">
+                                    <span class="cri-label">کمترین قیمت در بین رقبا:</span>
+                                    <span class="cri-val" id="calcResLowestComp">—</span>
+                                </div>
+                                <div class="calc-res-item">
+                                    <span class="cri-label">بازه قیمت مجاز (۲٪ تا ۶٪ ارزان‌تر):</span>
+                                    <span class="cri-val" id="calcResTargetRange">—</span>
+                                </div>
                                 <div class="calc-res-item">
                                     <span class="cri-label">قیمت پیشنهادی نهایی (با مالیات):</span>
                                     <span class="cri-val highlight-price" id="calcResSuggestedPrice">—</span>
@@ -1105,6 +1349,10 @@
                                 <div class="calc-res-item">
                                     <span class="cri-label">وضعیت سقف مصرف‌کننده:</span>
                                     <span class="cri-val" id="calcResConstraint">—</span>
+                                </div>
+                                <div id="calcResMandatoryLossBanner" class="mandatory-loss-alert-box" style="display: none;">
+                                    <span>⚠️</span>
+                                    <span><b>هشدار زیان اجباری:</b> بهای تامین این کالا از سقف قیمت رقابتی (۲٪ تا ۶٪ ارزان‌تر از رقیب) بیشتر است!</span>
                                 </div>
                             </div>
                         </div>
@@ -1136,6 +1384,37 @@
                     </div>
                     <div class="waterfall-legend" id="dWaterfallLegend">
                         <!-- Populated dynamically via JS -->
+                    </div>
+                </div>
+
+                <!-- Competitive Strategy & 2-6% Rule Box -->
+                <div class="drawer-section">
+                    <h4 class="drawer-section-title">هدف رقابتی (استراتژی همیشه ارزان‌ترین با ۲٪ تا ۶٪ تخفیف)</h4>
+                    <div class="drawer-kv-grid">
+                        <div class="dkv-item">
+                            <span class="dkv-label">کمترین قیمت رقبا:</span>
+                            <span class="dkv-val" id="dLowestCompPrice">—</span>
+                        </div>
+                        <div class="dkv-item">
+                            <span class="dkv-label">بازه مجاز قیمت ما (۲٪ تا ۶٪-):</span>
+                            <span class="dkv-val highlight-lime" id="dTargetPriceRange">—</span>
+                        </div>
+                        <div class="dkv-item">
+                            <span class="dkv-label">وضعیت رقابتی کالا:</span>
+                            <span class="dkv-val" id="dCompStatusBadge">—</span>
+                        </div>
+                        <div class="dkv-item">
+                            <span class="dkv-label">بهای تامین کالا:</span>
+                            <span class="dkv-val" id="dBuyPrice">—</span>
+                        </div>
+                    </div>
+                    <div id="dMandatoryLossAlert" class="mandatory-loss-alert-box" style="display: none;">
+                        <span>⚠️</span>
+                        <span><b>وضعیت زیان اجباری:</b> قیمت تامین این کالا از سقف قیمت رقابتی (۲٪ ارزان‌تر از رقیب) بالاتر است. برای رتبه اول بودن، فروش با زیان ناگزیر است.</span>
+                    </div>
+                    <div id="dExtremeDiscountAlert" class="mandatory-loss-alert-box" style="display: none; background: rgba(14, 165, 233, 0.12); border-color: rgba(14, 165, 233, 0.4); color: #7DD3FC;">
+                        <span>🛡️</span>
+                        <span><b>محافظت از تخفیف کاذب رقیب:</b> تخفیف بالای ۳۰٪ رقیب نادیده گرفته شد و قیمت مصرف‌کننده مبنا قرار گرفت.</span>
                     </div>
                 </div>
 

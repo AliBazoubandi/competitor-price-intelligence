@@ -20,8 +20,8 @@ class Matcher
     public const WEIGHT_QUANTITY = 0.10;
     public const WEIGHT_PACK     = 0.05;
 
-    public const THRESHOLD_MATCHED = 80.0;
-    public const THRESHOLD_REVIEW  = 55.0;
+    public const THRESHOLD_MATCHED = 90.0;
+    public const THRESHOLD_REVIEW  = 60.0;
     public const HARD_CAP_BRAND_MISMATCH = 45.0;
 
     /**

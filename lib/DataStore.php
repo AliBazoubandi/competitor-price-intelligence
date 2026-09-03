@@ -299,6 +299,37 @@ class DataStore
     }
 
     /**
+     * Get unmapped products from catalog (missing either Snapp or Okala code)
+     */
+    public function getUnmappedProducts(int $limit = 25): array
+    {
+        if (!$this->isHealthy()) return [];
+        $sql = "SELECT 
+                    m.my_product_code,
+                    m.product_name,
+                    m.category_name,
+                    m.barcode,
+                    m.brand_name,
+                    m.snap_product_code,
+                    m.okala_product_code,
+                    COALESCE(v.company_price, 0) as company_price,
+                    COALESCE(v.consumer_price, 0) as consumer_price
+                FROM product_mapping m
+                LEFT JOIN varanegar v ON m.my_product_code = v.my_product_code
+                WHERE (m.snap_product_code IS NULL OR m.snap_product_code = '')
+                   OR (m.okala_product_code IS NULL OR m.okala_product_code = '')
+                ORDER BY m.id ASC
+                LIMIT ?";
+        $stmt = $this->conn->prepare($sql);
+        if (!$stmt) return [];
+        $stmt->bind_param('i', $limit);
+        $stmt->execute();
+        $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $stmt->close();
+        return $rows;
+    }
+
+    /**
      * Update competitor product code mappings in MySQL and local cache
      *
      * @param string $myProductCode
@@ -585,9 +616,23 @@ class DataStore
             $snappOrigPrice = $row['snapp_orig_price'] !== null ? (float) $row['snapp_orig_price'] : null;
             $snappDiscount = $row['snapp_discount_percent'] !== null ? (int) $row['snapp_discount_percent'] : 0;
 
+            if ($snappDiscount > 0 && $snappPrice !== null && $snappPrice > 0) {
+                if ($snappOrigPrice === null || $snappOrigPrice <= $snappPrice) {
+                    $snappOrigPrice = $snappPrice;
+                    $snappPrice = round($snappOrigPrice * (1.0 - ($snappDiscount / 100.0)));
+                }
+            }
+
             $okalaPrice = $row['okala_price'] !== null ? (float) $row['okala_price'] : null;
             $okalaOrigPrice = $row['okala_orig_price'] !== null ? (float) $row['okala_orig_price'] : null;
             $okalaDiscount = $row['okala_discount_percent'] !== null ? (int) $row['okala_discount_percent'] : 0;
+
+            if ($okalaDiscount > 0 && $okalaPrice !== null && $okalaPrice > 0) {
+                if ($okalaOrigPrice === null || $okalaOrigPrice <= $okalaPrice) {
+                    $okalaOrigPrice = $okalaPrice;
+                    $okalaPrice = round($okalaOrigPrice * (1.0 - ($okalaDiscount / 100.0)));
+                }
+            }
 
             // Compute competitor comparison status & variance
             $validCompPrices = array_filter([$snappPrice, $okalaPrice], fn($p) => $p !== null && $p > 0);
@@ -721,9 +766,34 @@ class DataStore
                     m.snap_product_code,
                     m.okala_product_code,
                     COALESCE(v.company_price, 0) as SalePrice,
-                    COALESCE(v.consumer_price, 0) as ConsumerPrice
+                    COALESCE(v.consumer_price, 0) as ConsumerPrice,
+                    COALESCE(v.buy_price, 0) as BuyPrice,
+                    sh.competitor_price as snapp_orig_price,
+                    sh.competitor_discounted_price as snapp_price,
+                    sh.competitor_discount_percentage as snapp_discount_percent,
+                    oh.competitor_price as okala_orig_price,
+                    oh.competitor_discounted_price as okala_price,
+                    oh.competitor_discount_percentage as okala_discount_percent
                 FROM product_mapping m
                 LEFT JOIN varanegar v ON m.my_product_code = v.my_product_code
+                LEFT JOIN (
+                    SELECT h1.* FROM matcher_price_history h1
+                    INNER JOIN (
+                        SELECT my_product_code, platform, MAX(id) as max_id
+                        FROM matcher_price_history
+                        WHERE platform = 'snapp'
+                        GROUP BY my_product_code, platform
+                    ) h2 ON h1.id = h2.max_id
+                ) sh ON m.my_product_code = sh.my_product_code
+                LEFT JOIN (
+                    SELECT h1.* FROM matcher_price_history h1
+                    INNER JOIN (
+                        SELECT my_product_code, platform, MAX(id) as max_id
+                        FROM matcher_price_history
+                        WHERE platform = 'okala'
+                        GROUP BY my_product_code, platform
+                    ) h2 ON h1.id = h2.max_id
+                ) oh ON m.my_product_code = oh.my_product_code
                 ORDER BY m.id ASC";
 
         $result = $this->conn->query($sql);
@@ -732,6 +802,29 @@ class DataStore
             while ($row = $result->fetch_assoc()) {
                 $row['SalePrice'] = (float) $row['SalePrice'];
                 $row['ConsumerPrice'] = (float) $row['ConsumerPrice'];
+                $row['BuyPrice'] = (float) $row['BuyPrice'];
+                $row['snapp_price'] = $row['snapp_price'] !== null ? (float) $row['snapp_price'] : null;
+                $row['snapp_orig_price'] = $row['snapp_orig_price'] !== null ? (float) $row['snapp_orig_price'] : null;
+                $row['snapp_discount_percent'] = $row['snapp_discount_percent'] !== null ? (float) $row['snapp_discount_percent'] : 0.0;
+
+                if ($row['snapp_discount_percent'] > 0 && $row['snapp_price'] !== null && $row['snapp_price'] > 0) {
+                    if ($row['snapp_orig_price'] === null || $row['snapp_orig_price'] <= $row['snapp_price']) {
+                        $row['snapp_orig_price'] = $row['snapp_price'];
+                        $row['snapp_price'] = round($row['snapp_orig_price'] * (1.0 - ($row['snapp_discount_percent'] / 100.0)));
+                    }
+                }
+
+                $row['okala_price'] = $row['okala_price'] !== null ? (float) $row['okala_price'] : null;
+                $row['okala_orig_price'] = $row['okala_orig_price'] !== null ? (float) $row['okala_orig_price'] : null;
+                $row['okala_discount_percent'] = $row['okala_discount_percent'] !== null ? (float) $row['okala_discount_percent'] : 0.0;
+
+                if ($row['okala_discount_percent'] > 0 && $row['okala_price'] !== null && $row['okala_price'] > 0) {
+                    if ($row['okala_orig_price'] === null || $row['okala_orig_price'] <= $row['okala_price']) {
+                        $row['okala_orig_price'] = $row['okala_price'];
+                        $row['okala_price'] = round($row['okala_orig_price'] * (1.0 - ($row['okala_discount_percent'] / 100.0)));
+                    }
+                }
+
                 $products[] = $row;
             }
         }

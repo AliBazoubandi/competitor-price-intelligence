@@ -895,16 +895,27 @@ document.addEventListener('DOMContentLoaded', () => {
             let snappHtml = '';
             if (item.snap_product_code) {
                 if (item.snapp_price !== null && item.snapp_price > 0) {
-                    const origPriceHtml = (item.snapp_orig_price && item.snapp_orig_price > item.snapp_price)
-                        ? `<span class="orig-strikethrough">${formatPrice(item.snapp_orig_price)}</span>`
+                    let finalSnapp = item.snapp_price;
+                    let origSnapp = item.snapp_orig_price;
+                    const snappDisc = item.snapp_discount_percent || 0;
+
+                    if (snappDisc > 0) {
+                        if (!origSnapp || origSnapp <= finalSnapp) {
+                            origSnapp = finalSnapp;
+                            finalSnapp = Math.round(origSnapp * (1.0 - (snappDisc / 100.0)));
+                        }
+                    }
+
+                    const origPriceHtml = (origSnapp && origSnapp > finalSnapp)
+                        ? `<span class="orig-strikethrough" title="قیمت اصلی">${formatPrice(origSnapp)}</span>`
                         : '';
-                    const discPill = item.snapp_discount_percent > 0
-                        ? `<span class="discount-pill pill-snapp">${item.snapp_discount_percent}٪ تخفیف</span>`
+                    const discPill = snappDisc > 0
+                        ? `<span class="discount-pill pill-snapp">${snappDisc}٪ تخفیف</span>`
                         : '';
                     snappHtml = `
                         <div class="price-cell-box">
                             ${origPriceHtml}
-                            <span class="final-price-strong snapp-price">${formatPrice(item.snapp_price)}</span>
+                            <span class="final-price-strong snapp-price">${formatPrice(finalSnapp)}</span>
                             ${discPill}
                         </div>
                     `;
@@ -919,16 +930,27 @@ document.addEventListener('DOMContentLoaded', () => {
             let okalaHtml = '';
             if (item.okala_product_code) {
                 if (item.okala_price !== null && item.okala_price > 0) {
-                    const origPriceHtml = (item.okala_orig_price && item.okala_orig_price > item.okala_price)
-                        ? `<span class="orig-strikethrough">${formatPrice(item.okala_orig_price)}</span>`
+                    let finalOkala = item.okala_price;
+                    let origOkala = item.okala_orig_price;
+                    const okalaDisc = item.okala_discount_percent || 0;
+
+                    if (okalaDisc > 0) {
+                        if (!origOkala || origOkala <= finalOkala) {
+                            origOkala = finalOkala;
+                            finalOkala = Math.round(origOkala * (1.0 - (okalaDisc / 100.0)));
+                        }
+                    }
+
+                    const origPriceHtml = (origOkala && origOkala > finalOkala)
+                        ? `<span class="orig-strikethrough" title="قیمت اصلی">${formatPrice(origOkala)}</span>`
                         : '';
-                    const discPill = item.okala_discount_percent > 0
-                        ? `<span class="discount-pill pill-okala">${item.okala_discount_percent}٪ تخفیف</span>`
+                    const discPill = okalaDisc > 0
+                        ? `<span class="discount-pill pill-okala">${okalaDisc}٪ تخفیف</span>`
                         : '';
                     okalaHtml = `
                         <div class="price-cell-box">
                             ${origPriceHtml}
-                            <span class="final-price-strong okala-price">${formatPrice(item.okala_price)}</span>
+                            <span class="final-price-strong okala-price">${formatPrice(finalOkala)}</span>
                             ${discPill}
                         </div>
                     `;
@@ -1394,6 +1416,576 @@ document.addEventListener('DOMContentLoaded', () => {
     let matcherDebounce = null;
     let matcherActiveIndex = -1;
 
+    // ==========================================
+    // BULK MATCHER (EXCEL IMPORT/EXPORT)
+    // ==========================================
+    const btnMatcherModeSingle = document.getElementById('btnMatcherModeSingle');
+    const btnMatcherModeBulk = document.getElementById('btnMatcherModeBulk');
+    const matcherModeSingleView = document.getElementById('matcherModeSingleView');
+    const matcherModeBulkView = document.getElementById('matcherModeBulkView');
+
+    const bulkMatcherDropzone = document.getElementById('bulkMatcherDropzone');
+    const bulkMatcherFileInput = document.getElementById('bulkMatcherFileInput');
+    const bulkMatcherBrowseBtn = document.getElementById('bulkMatcherBrowseBtn');
+    const bulkSelectedFileInfo = document.getElementById('bulkSelectedFileInfo');
+    const bulkSelectedFileName = document.getElementById('bulkSelectedFileName');
+    const bulkSelectedFileSize = document.getElementById('bulkSelectedFileSize');
+    const bulkRemoveFileBtn = document.getElementById('bulkRemoveFileBtn');
+    const bulkMatcherUploadBtn = document.getElementById('bulkMatcherUploadBtn');
+    const bulkMatcherResultsCard = document.getElementById('bulkMatcherResultsCard');
+    const bulkResultsSubtitle = document.getElementById('bulkResultsSubtitle');
+    const bulkResTotalRows = document.getElementById('bulkResTotalRows');
+    const bulkResUpdatedCount = document.getElementById('bulkResUpdatedCount');
+    const bulkResSkippedCount = document.getElementById('bulkResSkippedCount');
+    const bulkResErrorCount = document.getElementById('bulkResErrorCount');
+    const bulkErrorsContainer = document.getElementById('bulkErrorsContainer');
+    const bulkPreviewTableBody = document.getElementById('bulkPreviewTableBody');
+
+    let selectedBulkFile = null;
+
+    if (btnMatcherModeSingle && btnMatcherModeBulk) {
+        btnMatcherModeSingle.addEventListener('click', () => {
+            btnMatcherModeSingle.classList.add('active');
+            btnMatcherModeBulk.classList.remove('active');
+            if (matcherModeSingleView) matcherModeSingleView.style.display = 'block';
+            if (matcherModeBulkView) matcherModeBulkView.style.display = 'none';
+        });
+
+        btnMatcherModeBulk.addEventListener('click', () => {
+            btnMatcherModeBulk.classList.add('active');
+            btnMatcherModeSingle.classList.remove('active');
+            if (matcherModeSingleView) matcherModeSingleView.style.display = 'none';
+            if (matcherModeBulkView) matcherModeBulkView.style.display = 'block';
+        });
+    }
+
+    function handleBulkFileSelect(file) {
+        selectedBulkFile = file;
+        if (!file) return;
+
+        const sizeFormatted = file.size > 1024 * 1024 
+            ? (file.size / (1024 * 1024)).toFixed(2) + ' مگابایت'
+            : (file.size / 1024).toFixed(1) + ' کیلوبایت';
+
+        if (bulkSelectedFileName) bulkSelectedFileName.textContent = file.name;
+        if (bulkSelectedFileSize) bulkSelectedFileSize.textContent = `(${sizeFormatted})`;
+        if (bulkSelectedFileInfo) bulkSelectedFileInfo.style.display = 'inline-flex';
+        if (bulkMatcherUploadBtn) bulkMatcherUploadBtn.disabled = false;
+    }
+
+    if (bulkMatcherBrowseBtn && bulkMatcherFileInput) {
+        bulkMatcherBrowseBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            bulkMatcherFileInput.click();
+        });
+
+        bulkMatcherFileInput.addEventListener('change', (e) => {
+            if (e.target.files && e.target.files.length > 0) {
+                handleBulkFileSelect(e.target.files[0]);
+            }
+        });
+    }
+
+    if (bulkMatcherDropzone) {
+        bulkMatcherDropzone.addEventListener('click', () => {
+            if (bulkMatcherFileInput) bulkMatcherFileInput.click();
+        });
+
+        ['dragenter', 'dragover'].forEach(eventName => {
+            bulkMatcherDropzone.addEventListener(eventName, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                bulkMatcherDropzone.classList.add('dragover');
+            });
+        });
+
+        ['dragleave', 'drop'].forEach(eventName => {
+            bulkMatcherDropzone.addEventListener(eventName, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                bulkMatcherDropzone.classList.remove('dragover');
+            });
+        });
+
+        bulkMatcherDropzone.addEventListener('drop', (e) => {
+            const dt = e.dataTransfer;
+            if (dt && dt.files && dt.files.length > 0) {
+                handleBulkFileSelect(dt.files[0]);
+            }
+        });
+    }
+
+    if (bulkRemoveFileBtn) {
+        bulkRemoveFileBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            selectedBulkFile = null;
+            if (bulkMatcherFileInput) bulkMatcherFileInput.value = '';
+            if (bulkSelectedFileInfo) bulkSelectedFileInfo.style.display = 'none';
+            if (bulkMatcherUploadBtn) bulkMatcherUploadBtn.disabled = true;
+        });
+    }
+
+    if (bulkMatcherUploadBtn) {
+        bulkMatcherUploadBtn.addEventListener('click', async () => {
+            if (!selectedBulkFile) {
+                showToast('لطفاً ابتدا یک فایل اکسل یا CSV انتخاب کنید.', 'warning');
+                return;
+            }
+
+            const origBtnHtml = bulkMatcherUploadBtn.innerHTML;
+            bulkMatcherUploadBtn.classList.add('loading');
+            bulkMatcherUploadBtn.disabled = true;
+            bulkMatcherUploadBtn.textContent = 'در حال پردازش و ثبت در سیستم...';
+
+            const formData = new FormData();
+            formData.append('file', selectedBulkFile);
+
+            try {
+                const res = await fetch('api/index.php?route=upload-batch-matching', {
+                    method: 'POST',
+                    body: formData
+                });
+                const json = await res.json();
+
+                if (json.status === 'success') {
+                    showToast(json.message || 'تطبیق‌های دسته‌جمعی با موفقیت اعمال شد.', 'success');
+                    renderBulkMatchResults(json);
+                    
+                    if (typeof loadComparisonProducts === 'function') {
+                        loadComparisonProducts();
+                    }
+                } else {
+                    showToast(json.message || 'خطا در پردازش فایل اکسل.', 'error');
+                }
+            } catch (err) {
+                showToast('خطا در برقراری ارتباط با سرور جهت بارگذاری فایل.', 'error');
+            } finally {
+                bulkMatcherUploadBtn.classList.remove('loading');
+                bulkMatcherUploadBtn.disabled = false;
+                bulkMatcherUploadBtn.innerHTML = origBtnHtml;
+            }
+        });
+    }
+
+    function renderBulkMatchResults(data) {
+        if (!bulkMatcherResultsCard) return;
+
+        bulkMatcherResultsCard.style.display = 'block';
+        if (bulkResultsSubtitle) {
+            bulkResultsSubtitle.textContent = `پردازش فایل انجام شد: ${data.updated_count.toLocaleString('fa-IR')} کالا بروزرسانی شد، ${data.skipped_count.toLocaleString('fa-IR')} ردیف بدون تغییر ماند.`;
+        }
+
+        if (bulkResTotalRows) bulkResTotalRows.textContent = (data.total_rows || 0).toLocaleString('fa-IR');
+        if (bulkResUpdatedCount) bulkResUpdatedCount.textContent = (data.updated_count || 0).toLocaleString('fa-IR');
+        if (bulkResSkippedCount) bulkResSkippedCount.textContent = (data.skipped_count || 0).toLocaleString('fa-IR');
+        if (bulkResErrorCount) bulkResErrorCount.textContent = (data.error_count || 0).toLocaleString('fa-IR');
+
+        if (bulkErrorsContainer) {
+            if (data.errors && data.errors.length > 0) {
+                bulkErrorsContainer.style.display = 'block';
+                bulkErrorsContainer.innerHTML = `
+                    <div style="background: rgba(255, 112, 112, 0.12); border: 1px solid var(--c-coral); border-radius: var(--radius-sm); padding: 1rem;">
+                        <strong style="color: var(--c-coral); font-size: 0.88rem; display: block; margin-bottom: 0.5rem;">⚠️ هشدارهای پردازش ردیف‌ها (${data.errors.length.toLocaleString('fa-IR')} مورد):</strong>
+                        <ul style="margin: 0; padding-right: 1.25rem; font-size: 0.82rem; color: #ffbcbc; max-height: 120px; overflow-y: auto;">
+                            ${data.errors.map(e => `<li>${escapeHtml(e)}</li>`).join('')}
+                        </ul>
+                    </div>
+                `;
+            } else {
+                bulkErrorsContainer.style.display = 'none';
+                bulkErrorsContainer.innerHTML = '';
+            }
+        }
+
+        if (bulkPreviewTableBody) {
+            if (data.preview && data.preview.length > 0) {
+                bulkPreviewTableBody.innerHTML = data.preview.map(p => {
+                    const snapBadge = p.snap_updated
+                        ? `<span class="card-badge badge-snapp" style="font-size: 0.72rem;">✓ ${escapeHtml(p.snap_code)} (جدید)</span>`
+                        : (p.snap_code ? `<span style="font-family: monospace;">${escapeHtml(p.snap_code)}</span>` : '<span style="color: var(--color-text-muted);">—</span>');
+
+                    const okalaBadge = p.okala_updated
+                        ? `<span class="card-badge badge-okala" style="font-size: 0.72rem;">✓ ${escapeHtml(p.okala_code)} (جدید)</span>`
+                        : (p.okala_code ? `<span style="font-family: monospace;">${escapeHtml(p.okala_code)}</span>` : '<span style="color: var(--color-text-muted);">—</span>');
+
+                    return `
+                        <tr>
+                            <td style="font-family: monospace; font-weight: 700;">${escapeHtml(p.code)}</td>
+                            <td><strong>${escapeHtml(p.name)}</strong></td>
+                            <td>${snapBadge}</td>
+                            <td>${okalaBadge}</td>
+                            <td><span class="card-badge badge-emerald" style="font-size: 0.75rem;">✓ ثبت شد</span></td>
+                        </tr>
+                    `;
+                }).join('');
+            } else {
+                bulkPreviewTableBody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--color-text-muted); padding: 1.5rem;">هیچ کالای جدیدی نیاز به بروزرسانی نداشت (تمام کدها از قبل در سیستم موجود بودند).</td></tr>`;
+            }
+        }
+
+        bulkMatcherResultsCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    // =========================================================================
+    // Intelligent Bulk Auto-Matcher with Manual Review Queue Controller
+    // =========================================================================
+    const btnRunAutoMatcher = document.getElementById('btnRunAutoMatcher');
+    const autoMatchBatchLimit = document.getElementById('autoMatchBatchLimit');
+    const autoMatchProgressWrap = document.getElementById('autoMatchProgressWrap');
+    const autoMatchProgressFill = document.getElementById('autoMatchProgressFill');
+    const autoMatchProgressStatus = document.getElementById('autoMatchProgressStatus');
+    const autoMatchProgressPct = document.getElementById('autoMatchProgressPct');
+    const autoMatchMetricsWrap = document.getElementById('autoMatchMetricsWrap');
+    const autoStatTotal = document.getElementById('autoStatTotal');
+    const autoStatAutoMatched = document.getElementById('autoStatAutoMatched');
+    const autoStatReviewRequired = document.getElementById('autoStatReviewRequired');
+    const autoStatNotFound = document.getElementById('autoStatNotFound');
+    const autoMatchReviewQueueSection = document.getElementById('autoMatchReviewQueueSection');
+    const autoMatchReviewQueueList = document.getElementById('autoMatchReviewQueueList');
+    const autoMatchSuccessSection = document.getElementById('autoMatchSuccessSection');
+    const autoMatchSuccessTableBody = document.getElementById('autoMatchSuccessTableBody');
+
+    let autoMatchInterval = null;
+
+    if (btnRunAutoMatcher) {
+        btnRunAutoMatcher.addEventListener('click', async () => {
+            const limit = parseInt(autoMatchBatchLimit ? autoMatchBatchLimit.value : '10', 10) || 10;
+            
+            btnRunAutoMatcher.disabled = true;
+            btnRunAutoMatcher.classList.add('loading');
+            if (autoMatchProgressWrap) autoMatchProgressWrap.style.display = 'block';
+            if (autoMatchMetricsWrap) autoMatchMetricsWrap.style.display = 'none';
+            if (autoMatchReviewQueueSection) autoMatchReviewQueueSection.style.display = 'none';
+            if (autoMatchSuccessSection) autoMatchSuccessSection.style.display = 'none';
+
+            let currentPct = 5;
+            if (autoMatchProgressFill) autoMatchProgressFill.style.width = '5%';
+            if (autoMatchProgressPct) autoMatchProgressPct.textContent = '۵٪';
+            if (autoMatchProgressStatus) autoMatchProgressStatus.textContent = `در حال استخراج اطلاعات و جستجوی چندگانه در اسنپ و اکالا برای ${limit} کالا...`;
+
+            autoMatchInterval = setInterval(() => {
+                if (currentPct < 88) {
+                    currentPct += Math.floor(Math.random() * 8) + 4;
+                    if (currentPct > 88) currentPct = 88;
+                    if (autoMatchProgressFill) autoMatchProgressFill.style.width = `${currentPct}%`;
+                    if (autoMatchProgressPct) autoMatchProgressPct.textContent = `${currentPct}%`;
+                }
+            }, 800);
+
+            try {
+                const response = await fetch('api/index.php?route=run-batch-automatch', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ limit: limit })
+                });
+                const result = await response.json();
+
+                clearInterval(autoMatchInterval);
+                if (autoMatchProgressFill) autoMatchProgressFill.style.width = '100%';
+                if (autoMatchProgressPct) autoMatchProgressPct.textContent = '۱۰۰٪';
+                if (autoMatchProgressStatus) autoMatchProgressStatus.textContent = 'پردازش کامل شد!';
+
+                setTimeout(() => {
+                    if (autoMatchProgressWrap) autoMatchProgressWrap.style.display = 'none';
+                }, 700);
+
+                btnRunAutoMatcher.disabled = false;
+                btnRunAutoMatcher.classList.remove('loading');
+
+                if (result.status === 'success') {
+                    renderAutoMatchResults(result);
+                    showToast(`پردازش خودکار ${result.total_evaluated || 0} کالا با موفقیت به پایان رسید`, 'success');
+                    loadInternalCatalog();
+                    compState.categoriesPopulated = false;
+                    loadComparisonTable();
+                } else {
+                    showToast(result.message || 'خطا در اجرای تطبیق خودکار', 'error');
+                }
+            } catch (err) {
+                clearInterval(autoMatchInterval);
+                if (autoMatchProgressWrap) autoMatchProgressWrap.style.display = 'none';
+                btnRunAutoMatcher.disabled = false;
+                btnRunAutoMatcher.classList.remove('loading');
+                showToast('خطا در برقراری ارتباط با سرور: ' + err.message, 'error');
+            }
+        });
+    }
+
+    function renderAutoMatchResults(data) {
+        if (autoMatchMetricsWrap) autoMatchMetricsWrap.style.display = 'flex';
+        if (autoStatTotal) autoStatTotal.textContent = (data.total_evaluated || 0).toLocaleString('fa-IR');
+        if (autoStatAutoMatched) autoStatAutoMatched.textContent = (data.auto_matched_count || 0).toLocaleString('fa-IR');
+        if (autoStatReviewRequired) autoStatReviewRequired.textContent = (data.review_required_count || 0).toLocaleString('fa-IR');
+        if (autoStatNotFound) autoStatNotFound.textContent = (data.not_found_count || 0).toLocaleString('fa-IR');
+
+        // Render Auto-Matched Success Section
+        if (data.auto_matched && data.auto_matched.length > 0) {
+            if (autoMatchSuccessSection) autoMatchSuccessSection.style.display = 'block';
+            if (autoMatchSuccessTableBody) {
+                autoMatchSuccessTableBody.innerHTML = data.auto_matched.map(item => {
+                    const snapCol = item.snapp_auto 
+                        ? `<span class="card-badge badge-snapp" style="font-size: 0.74rem;">✓ کد ${escapeHtml(item.snapp_auto.id)} (${Number(item.snapp_auto.score || 0).toFixed(1)}%)</span>`
+                        : `<span style="color: var(--color-text-muted);">—</span>`;
+                    const okalaCol = item.okala_auto
+                        ? `<span class="card-badge badge-okala" style="font-size: 0.74rem;">✓ کد ${escapeHtml(item.okala_auto.id)} (${Number(item.okala_auto.score || 0).toFixed(1)}%)</span>`
+                        : `<span style="color: var(--color-text-muted);">—</span>`;
+                    return `
+                        <tr>
+                            <td style="font-family: monospace; font-weight: 700;">${escapeHtml(item.code)}</td>
+                            <td><strong>${escapeHtml(item.name)}</strong></td>
+                            <td>${escapeHtml(item.brand || '—')}</td>
+                            <td>${snapCol}</td>
+                            <td>${okalaCol}</td>
+                            <td><span class="score-badge-review score-badge-auto">✓ ثبت خودکار (≥ ۹۰٪)</span></td>
+                        </tr>
+                    `;
+                }).join('');
+            }
+        } else {
+            if (autoMatchSuccessSection) autoMatchSuccessSection.style.display = 'none';
+        }
+
+        // Render Manual Review Queue Section (60% to 90%)
+        if (data.review_required && data.review_required.length > 0) {
+            if (autoMatchReviewQueueSection) autoMatchReviewQueueSection.style.display = 'block';
+            if (autoMatchReviewQueueList) {
+                autoMatchReviewQueueList.innerHTML = data.review_required.map(item => {
+                    const renderCandidateBox = (cand, platform) => {
+                        if (!cand || !cand.id || (!cand.is_review && !cand.is_auto)) {
+                            return `<div class="review-candidate-box" style="opacity: 0.5; justify-content: center; align-items: center; text-align: center; padding: 2rem 1rem;">
+                                <span style="font-size: 0.85rem; color: var(--color-text-muted);">کاندیدایی با امتیاز بالای ۶۰٪ در ${platform === 'snapp' ? 'اسنپ' : 'اکالا'} یافت نشد.</span>
+                            </div>`;
+                        }
+
+                        const isAuto = Boolean(cand.is_auto);
+                        const scoreVal = Number(cand.score || 0).toFixed(1);
+                        const scorePill = isAuto
+                            ? `<span class="score-badge-review score-badge-auto">✓ امتیاز تطبیق: ${scoreVal}٪ (ثبت شد)</span>`
+                            : `<span class="score-badge-review score-badge-med">⚠️ امتیاز تطبیق: ${scoreVal}٪ (نیاز به تایید)</span>`;
+
+                        const imgTag = cand.image 
+                            ? `<img src="${escapeHtml(cand.image)}" class="rc-img" alt="" onerror="this.style.display='none'">`
+                            : `<div class="rc-img" style="display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,0.05);color:var(--color-text-muted);">📦</div>`;
+
+                        const platformBadge = platform === 'snapp'
+                            ? `<span class="card-badge badge-snapp" style="font-size: 0.72rem;">اسنپ اکسپرس</span>`
+                            : `<span class="card-badge badge-okala" style="font-size: 0.72rem;">اکالا</span>`;
+
+                        const actionBtn = isAuto
+                            ? `<span style="font-size: 0.8rem; font-weight: 700; color: var(--c-lime);">✓ به صورت خودکار ثبت شد</span>`
+                            : `<div style="display: flex; gap: 0.5rem; align-items: center; justify-content: flex-end; flex-wrap: wrap;">
+                                    <button type="button" class="btn-confirm-match btn-queue-confirm" 
+                                            data-code="${escapeHtml(item.code)}"
+                                            data-name="${encodeURIComponent(item.name || '')}"
+                                            data-platform="${platform}"
+                                            data-id="${escapeHtml(cand.id)}"
+                                            data-title="${encodeURIComponent(cand.title || '')}"
+                                            data-price="${cand.price || 0}"
+                                            data-discounted="${cand.discounted_price || 0}"
+                                            data-discount-pct="${cand.discount_percentage || 0}"
+                                            data-score="${cand.score || 0}">
+                                            ✅ تایید و اتصال
+                                    </button>
+                                    <button type="button" class="btn-reject-match btn-queue-reject"
+                                            data-code="${escapeHtml(item.code)}"
+                                            data-platform="${platform}"
+                                            data-id="${escapeHtml(cand.id)}"
+                                            data-title="${encodeURIComponent(cand.title || '')}">
+                                            ❌ عدم تایید
+                                    </button>
+                               </div>`;
+
+                        const priceHtml = (cand.discounted_price && Number(cand.discounted_price) < Number(cand.price))
+                            ? `<span style="text-decoration: line-through; color: var(--color-text-muted); font-size: 0.75rem;">${formatPrice(cand.price)}</span> <strong style="color: var(--c-lime);">${formatPrice(cand.discounted_price)}</strong>`
+                            : `<strong>${formatPrice(cand.price)}</strong>`;
+
+                        return `
+                            <div class="review-candidate-box ${isAuto ? 'confirmed' : ''}" id="queueBox_${escapeHtml(item.code)}_${platform}">
+                                <div>
+                                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+                                        ${platformBadge}
+                                        ${scorePill}
+                                    </div>
+                                    <div class="rc-top">
+                                        ${imgTag}
+                                        <div class="rc-info">
+                                            <div class="rc-title" title="${escapeHtml(cand.title)}">${escapeHtml(cand.title)}</div>
+                                            <div style="font-size: 0.8rem; color: var(--color-text-muted);">شناسه: <code style="color:#ffffff;">${escapeHtml(cand.id)}</code></div>
+                                            <div style="font-size: 0.84rem; font-weight: 700; color: var(--color-text-primary); margin-top: 0.25rem;">
+                                                ${priceHtml}
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="rc-actions">
+                                    ${actionBtn}
+                                </div>
+                            </div>
+                        `;
+                    };
+
+                    return `
+                        <div class="review-item-card" id="reviewCard_${escapeHtml(item.code)}">
+                            <div class="review-internal-header">
+                                <div>
+                                    <span style="font-size: 0.78rem; color: var(--color-text-muted);">کد داخلی: <strong style="color:var(--color-brand); font-family:monospace;">${escapeHtml(item.code)}</strong></span>
+                                    <h4 style="font-size: 0.95rem; font-weight: 800; color: #ffffff; margin: 0.2rem 0;">${escapeHtml(item.name)}</h4>
+                                    <span style="font-size: 0.8rem; color: var(--color-text-muted);">برند: <strong style="color:var(--c-lime);">${escapeHtml(item.brand || 'عمومی')}</strong> | دسته: ${escapeHtml(item.category || 'عمومی')}</span>
+                                </div>
+                                <div style="text-align: left;">
+                                    <span style="font-size: 0.78rem; color: var(--color-text-muted);">قیمت فروش ما:</span>
+                                    <div style="font-size: 0.92rem; font-weight: 800; color: var(--color-text-primary);">${item.company_price ? formatPrice(item.company_price) : 'نامشخص'}</div>
+                                </div>
+                            </div>
+                            <div class="review-candidates-grid">
+                                ${renderCandidateBox(item.snapp_candidate, 'snapp')}
+                                ${renderCandidateBox(item.okala_candidate, 'okala')}
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+
+                // Attach click handlers to review confirmation and rejection buttons
+                attachReviewQueueHandlers();
+            }
+        } else {
+            if (autoMatchReviewQueueSection) autoMatchReviewQueueSection.style.display = 'none';
+        }
+    }
+
+    function attachReviewQueueHandlers() {
+        const confirmBtns = document.querySelectorAll('.btn-queue-confirm');
+        confirmBtns.forEach(btn => {
+            btn.addEventListener('click', async (e) => {
+                const b = e.currentTarget;
+                const myCode = b.getAttribute('data-code');
+                const platform = b.getAttribute('data-platform');
+                const candId = b.getAttribute('data-id');
+                const candTitle = decodeURIComponent(b.getAttribute('data-title') || '');
+                const candPrice = parseFloat(b.getAttribute('data-price') || '0');
+                const candDiscounted = parseFloat(b.getAttribute('data-discounted') || '0');
+                const candDiscountPct = parseInt(b.getAttribute('data-discount-pct') || '0', 10);
+                const candScore = parseFloat(b.getAttribute('data-score') || '0');
+
+                b.disabled = true;
+                b.innerHTML = 'در حال ذخیره...';
+
+                const payload = {
+                    my_product_code: myCode,
+                    platform: platform,
+                    candidate: {
+                        title: candTitle,
+                        price: candPrice,
+                        discounted_price: candDiscounted,
+                        discount_percentage: candDiscountPct,
+                        match_score: candScore
+                    }
+                };
+
+                if (platform === 'snapp') payload.snap_product_code = candId;
+                if (platform === 'okala') payload.okala_product_code = candId;
+
+                try {
+                    const res = await fetch('api/index.php?route=save-mapping', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    const resData = await res.json();
+                    if (resData.status === 'success') {
+                        showToast(`کالای «${myCode}» به ${platform === 'snapp' ? 'اسنپ' : 'اکالا'} (${candId}) متصل شد`, 'success');
+                        b.innerHTML = '✓ متصل شد';
+                        b.classList.add('confirmed');
+                        const box = document.getElementById(`queueBox_${myCode}_${platform}`);
+                        if (box) {
+                            box.classList.add('confirmed');
+                            const rejectBtn = box.querySelector('.btn-queue-reject');
+                            if (rejectBtn) {
+                                rejectBtn.disabled = true;
+                                rejectBtn.style.display = 'none';
+                            }
+                        }
+                        loadInternalCatalog();
+                        compState.categoriesPopulated = false;
+                        loadComparisonTable();
+                    } else {
+                        b.disabled = false;
+                        b.innerHTML = '✅ تایید و اتصال';
+                        showToast(resData.message || 'خطا در ثبت اتصال', 'error');
+                    }
+                } catch (err) {
+                    b.disabled = false;
+                    b.innerHTML = '✅ تایید و اتصال';
+                    showToast('خطا در ارتباط با سرور: ' + err.message, 'error');
+                }
+            });
+        });
+
+        // Reject Button Handlers (عدم تایید پیشنهاد)
+        const rejectBtns = document.querySelectorAll('.btn-queue-reject');
+        rejectBtns.forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                const b = e.currentTarget;
+                const myCode = b.getAttribute('data-code');
+                const platform = b.getAttribute('data-platform');
+                const candTitle = decodeURIComponent(b.getAttribute('data-title') || '');
+                const platformName = platform === 'snapp' ? 'اسنپ اکسپرس' : 'اکالا';
+
+                // Mark button as rejected
+                b.disabled = true;
+                b.innerHTML = '✕ رد شد';
+                b.classList.add('rejected');
+
+                // Target the candidate box
+                const box = document.getElementById(`queueBox_${myCode}_${platform}`);
+                if (box) {
+                    box.classList.add('rejected');
+                    const confirmBtn = box.querySelector('.btn-queue-confirm');
+                    if (confirmBtn) {
+                        confirmBtn.disabled = true;
+                        confirmBtn.style.display = 'none';
+                    }
+                }
+
+                // Check if all candidates on the card are resolved
+                const parentCard = document.getElementById(`reviewCard_${myCode}`);
+                if (parentCard) {
+                    const remainingActiveConfirms = parentCard.querySelectorAll('.btn-queue-confirm:not(:disabled):not([style*="display: none"])');
+                    if (remainingActiveConfirms.length === 0) {
+                        parentCard.style.opacity = '0.75';
+                        parentCard.style.borderColor = 'rgba(255, 255, 255, 0.1)';
+                    }
+                }
+
+                const shortTitle = candTitle ? `(«${candTitle.substring(0, 25)}...»)` : '';
+                showToast(`پیشنهاد ${platformName} ${shortTitle} برای کالای ${myCode} رد شد`, 'info');
+            });
+        });
+
+        // Batch Confirm All Handler
+        const btnConfirmAll = document.getElementById('btnConfirmAllReviewQueue');
+        if (btnConfirmAll) {
+            btnConfirmAll.onclick = async () => {
+                const pendingBtns = Array.from(document.querySelectorAll('.btn-queue-confirm:not(:disabled)'));
+                if (pendingBtns.length === 0) {
+                    showToast('هیچ موردی در صف تایید باقی نمانده است', 'info');
+                    return;
+                }
+                btnConfirmAll.disabled = true;
+                btnConfirmAll.textContent = 'در حال تایید همه...';
+                for (const b of pendingBtns) {
+                    if (!b.disabled) {
+                        b.click();
+                        await new Promise(r => setTimeout(r, 150));
+                    }
+                }
+                btnConfirmAll.disabled = false;
+                btnConfirmAll.textContent = '⚡ تایید همه موارد صف';
+                showToast('تمام کاندیداهای صف تایید با موفقیت ثبت شدند', 'success');
+            };
+        }
+    }
+
     if (matcherSearchInput) {
         matcherSearchInput.addEventListener('input', (e) => {
             const query = e.target.value.trim();
@@ -1472,17 +2064,25 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function fetchMatcherAutocomplete(query) {
-        if (!query) {
+        if (!query || query.length < 1) {
             hideMatcherAutocomplete();
             return;
         }
 
-        const matched = searchInternalCatalogInMemory(query, 10);
-        if (matched.length > 0) {
-            renderMatcherAutocomplete(matched);
-        } else {
-            hideMatcherAutocomplete();
-        }
+        if (matcherDebounce) clearTimeout(matcherDebounce);
+        matcherDebounce = setTimeout(async () => {
+            try {
+                const res = await fetch(`api/index.php?route=framework-products&search=${encodeURIComponent(query)}&limit=15`);
+                const json = await res.json();
+                if (json.status === 'success' && Array.isArray(json.data) && json.data.length > 0) {
+                    renderMatcherAutocomplete(json.data);
+                } else {
+                    hideMatcherAutocomplete();
+                }
+            } catch (err) {
+                hideMatcherAutocomplete();
+            }
+        }, 180);
     }
 
     function renderMatcherAutocomplete(products) {
@@ -1493,12 +2093,17 @@ document.addEventListener('DOMContentLoaded', () => {
             const item = document.createElement('div');
             item.className = 'autocomplete-item';
             item.innerHTML = `
-                <div class="auto-item-main">
-                    <span class="badge-code">${escapeHtml(prod.my_product_code)}</span>
-                    <span class="auto-item-title">${escapeHtml(prod.product_name)}</span>
-                    ${prod.barcode ? `<span class="badge-barcode">${escapeHtml(prod.barcode)}</span>` : ''}
+                <div class="auto-item-main" style="flex: 1; min-width: 0;">
+                    <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.2rem;">
+                        <span class="badge-code">${escapeHtml(prod.my_product_code)}</span>
+                        ${prod.barcode ? `<span class="badge-barcode">${escapeHtml(prod.barcode)}</span>` : ''}
+                        ${prod.brand_name ? `<span style="font-size: 0.75rem; color: var(--color-text-muted);">${escapeHtml(prod.brand_name)}</span>` : ''}
+                    </div>
+                    <div class="auto-item-title" style="font-weight: 700; color: #fff; font-size: 0.88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                        ${escapeHtml(prod.product_name)}
+                    </div>
                 </div>
-                <div class="auto-item-price">
+                <div class="auto-item-price" style="font-weight: 800; color: var(--c-lime); white-space: nowrap; margin-right: 0.75rem;">
                     ${formatPrice(prod.company_price)}
                 </div>
             `;
@@ -2028,32 +2633,32 @@ document.addEventListener('DOMContentLoaded', () => {
             // 1. Top KPIs
             const kTotal = document.getElementById('kpiTotalItems');
             const kReal = document.getElementById('kpiAvgRealProfit');
-            const kGap = document.getElementById('kpiAvgMarginGap');
+            const kMandatoryLoss = document.getElementById('kpiMandatoryLossCount');
+            const kOptimal = document.getElementById('kpiOptimalCount');
             const kOver = document.getElementById('kpiOverpricedCount');
             const kClamp = document.getElementById('kpiClampedCount');
-            const kLoss = document.getElementById('kpiLossCount');
 
             if (kTotal) kTotal.textContent = s.total_products.toLocaleString('fa-IR');
             if (kReal) kReal.textContent = `${s.avg_real_profit > 0 ? '+' : ''}${s.avg_real_profit.toLocaleString('fa-IR')}٪`;
-            if (kGap) kGap.textContent = `${s.avg_margin_gap.toLocaleString('fa-IR')}٪`;
+            if (kMandatoryLoss) kMandatoryLoss.textContent = `${(s.mandatory_loss_count || 0).toLocaleString('fa-IR')} (${s.mandatory_loss_percent || 0}٪)`;
+            if (kOptimal) kOptimal.textContent = (s.optimal_count || 0).toLocaleString('fa-IR');
             if (kOver) kOver.textContent = s.overpriced_count.toLocaleString('fa-IR');
             if (kClamp) kClamp.textContent = `${s.clamped_mrp_count.toLocaleString('fa-IR')} (${s.clamped_mrp_percent}٪)`;
-            if (kLoss) kLoss.textContent = `${s.loss_making_count.toLocaleString('fa-IR')} (${s.loss_making_percent}٪)`;
 
             // 2. Alert Badges
+            const aMandatoryLoss = document.getElementById('alertCountMandatoryLoss');
+            const aOptimal = document.getElementById('alertCountOptimal');
             const aOver = document.getElementById('alertCountOverpriced');
-            const aUnder = document.getElementById('alertCountUnderpriced');
+            const aTooCheap = document.getElementById('alertCountTooCheap');
             const aClamp = document.getElementById('alertCountClamped');
             const aLoss = document.getElementById('alertCountLoss');
-            const aGap = document.getElementById('alertCountHighGap');
-            const aSus = document.getElementById('alertCountSuspicious');
 
+            if (aMandatoryLoss) aMandatoryLoss.textContent = `${(s.mandatory_loss_count || 0).toLocaleString('fa-IR')} کالا`;
+            if (aOptimal) aOptimal.textContent = `${(s.optimal_count || 0).toLocaleString('fa-IR')} کالا`;
             if (aOver) aOver.textContent = `${s.overpriced_count.toLocaleString('fa-IR')} کالا`;
-            if (aUnder) aUnder.textContent = `${s.underpriced_count.toLocaleString('fa-IR')} کالا`;
+            if (aTooCheap) aTooCheap.textContent = `${(s.too_cheap_count || 0).toLocaleString('fa-IR')} کالا`;
             if (aClamp) aClamp.textContent = `${s.clamped_mrp_count.toLocaleString('fa-IR')} کالا`;
             if (aLoss) aLoss.textContent = `${s.loss_making_count.toLocaleString('fa-IR')} کالا`;
-            if (aGap) aGap.textContent = `${(s.top_gap_brands ? s.top_gap_brands.length : 0).toLocaleString('fa-IR')} برند`;
-            if (aSus) aSus.textContent = `${s.suspicious_count.toLocaleString('fa-IR')} کالا`;
 
             // 3. Histogram Bars
             const histoContainer = document.getElementById('profitHistogramBars');
@@ -2185,23 +2790,28 @@ document.addEventListener('DOMContentLoaded', () => {
                     const badgeLabel = compStatus.label || '—';
 
                     const realProfitClass = item.real_profit_margin < 0 ? 'highlight-coral' : (item.real_profit_margin >= 15 ? 'highlight-lime' : '');
-                    const gapClass = item.margin_gap >= 10 ? 'highlight-amber' : '';
+
+                    const targetRangeHtml = (item.target_price_min && item.target_price_max)
+                        ? `<div style="font-family: monospace; font-size: 0.76rem; color: var(--c-lime); font-weight: 700; direction: ltr;">${formatPrice(item.target_price_min)}<br>تا ${formatPrice(item.target_price_max)}</div>`
+                        : `<span style="color: var(--color-text-muted);">—</span>`;
 
                     return `
                         <tr data-code="${escapeHtml(item.code)}" style="cursor: pointer;">
                             <td style="font-family: monospace; font-weight: 700;">${escapeHtml(item.code)}</td>
                             <td>
                                 <strong>${escapeHtml(item.name)}</strong>
+                                ${item.is_mandatory_loss ? '<span class="card-badge badge-mandatory-loss" style="margin-right: 0.35rem; font-size: 0.68rem;">⚠️ زیان اجباری</span>' : ''}
                                 ${item.is_clamped_mrp ? '<span class="card-badge badge-okala" style="margin-right: 0.35rem; font-size: 0.68rem;">سقف MRP</span>' : ''}
-                                ${item.is_loss_making ? '<span class="card-badge badge-snapp" style="margin-right: 0.35rem; font-size: 0.68rem;">زیان‌ده</span>' : ''}
+                                ${item.is_loss_making ? '<span class="card-badge badge-snapp" style="margin-right: 0.35rem; font-size: 0.68rem;">زیان خالص</span>' : ''}
                             </td>
                             <td>${escapeHtml(item.brand || '—')}</td>
                             <td style="font-size: 0.78rem; color: var(--color-text-muted);">${escapeHtml(item.category || 'عمومی')}</td>
                             <td style="font-weight: 800; color: var(--c-lime);">${formatPrice(item.sale_price)}</td>
                             <td>${formatPrice(item.consumer_price)}</td>
-                            <td style="color: var(--color-text-muted);">${formatPrice(item.core_cost)}</td>
+                            <td style="color: var(--color-text-muted);">${formatPrice(item.buy_price)}</td>
+                            <td style="font-weight: 700;">${formatPrice(item.lowest_competitor_price)}</td>
+                            <td>${targetRangeHtml}</td>
                             <td style="font-weight: 800;" class="${realProfitClass}">${item.real_profit_margin.toLocaleString('fa-IR')}٪</td>
-                            <td class="${gapClass}">${item.margin_gap.toLocaleString('fa-IR')}٪</td>
                             <td>${formatPrice(item.snapp_price)}</td>
                             <td>${formatPrice(item.okala_price)}</td>
                             <td><span class="card-badge ${badgeClass}" style="font-size: 0.75rem;">${badgeLabel}</span></td>
@@ -2273,7 +2883,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     numContainer.appendChild(span);
                 } else {
                     const btn = document.createElement('button');
-                    btn.className = `btn-page-number ${p === curP ? 'active' : ''}`;
+                    btn.className = 'page-num-btn' + (p === curP ? ' active' : '');
                     btn.textContent = p.toLocaleString('fa-IR');
                     btn.addEventListener('click', () => {
                         analyticsState.page = p;
@@ -2320,6 +2930,34 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('dRealProfit').textContent = `${item.real_profit_margin.toLocaleString('fa-IR')}٪`;
         document.getElementById('dNominalMargin').textContent = `${item.nominal_margin.toLocaleString('fa-IR')}٪`;
         document.getElementById('dMarginGap').textContent = `${item.margin_gap.toLocaleString('fa-IR')}٪`;
+
+        // Competitive Target and 2-6% Rule in Drawer
+        const lowestCompEl = document.getElementById('dLowestCompPrice');
+        if (lowestCompEl) lowestCompEl.textContent = formatPrice(item.lowest_competitor_price);
+
+        const targetRangeEl = document.getElementById('dTargetPriceRange');
+        if (targetRangeEl) {
+            targetRangeEl.textContent = (item.target_price_min && item.target_price_max)
+                ? `${formatPrice(item.target_price_min)} تا ${formatPrice(item.target_price_max)}`
+                : 'بدون قیمت رقیب';
+        }
+
+        const compStatusBadgeEl = document.getElementById('dCompStatusBadge');
+        if (compStatusBadgeEl) {
+            const cs = item.competitor_status || {};
+            compStatusBadgeEl.innerHTML = `<span class="card-badge ${cs.badge_class || 'badge-muted'}">${cs.label || '—'}</span>`;
+        }
+
+        const buyPriceEl = document.getElementById('dBuyPrice');
+        if (buyPriceEl) buyPriceEl.textContent = formatPrice(item.buy_price);
+
+        const mlAlert = document.getElementById('dMandatoryLossAlert');
+        if (mlAlert) mlAlert.style.display = item.is_mandatory_loss ? 'flex' : 'none';
+
+        const edAlert = document.getElementById('dExtremeDiscountAlert');
+        if (edAlert) {
+            edAlert.style.display = (item.snapp_is_extreme_discount || item.okala_is_extreme_discount) ? 'flex' : 'none';
+        }
 
         // Waterfall Breakdown
         const b = item.supply_chain_breakdown || {};
@@ -2525,6 +3163,21 @@ document.addEventListener('DOMContentLoaded', () => {
                     document.getElementById('calcResRealProfit').textContent = `${sim.real_profit_margin.toLocaleString('fa-IR')}٪`;
                     document.getElementById('calcResMrpDiscount').textContent = `${sim.discount_from_mrp.toLocaleString('fa-IR')}٪ از مصرف‌کننده`;
 
+                    const lowestCompEl = document.getElementById('calcResLowestComp');
+                    if (lowestCompEl) lowestCompEl.textContent = formatPrice(sim.lowest_competitor);
+
+                    const targetRangeEl = document.getElementById('calcResTargetRange');
+                    if (targetRangeEl) {
+                        targetRangeEl.textContent = (sim.target_price_min && sim.target_price_max)
+                            ? `${formatPrice(sim.target_price_min)} تا ${formatPrice(sim.target_price_max)}`
+                            : 'بدون قیمت رقیب';
+                    }
+
+                    const mlBanner = document.getElementById('calcResMandatoryLossBanner');
+                    if (mlBanner) {
+                        mlBanner.style.display = sim.is_mandatory_loss ? 'flex' : 'none';
+                    }
+
                     const constraintEl = document.getElementById('calcResConstraint');
                     if (constraintEl) {
                         constraintEl.innerHTML = sim.is_constrained_by_mrp
@@ -2548,6 +3201,10 @@ document.addEventListener('DOMContentLoaded', () => {
         const rials = Number(val);
         const tomans = Math.round(rials / 10);
         return `${tomans.toLocaleString('fa-IR')} تومان`;
+    }
+
+    function formatToman(val) {
+        return formatPrice(val);
     }
 
     function escapeHtml(str) {

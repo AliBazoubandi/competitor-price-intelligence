@@ -26,6 +26,7 @@ require_once __DIR__ . '/../lib/ErpConnector.php';
 require_once __DIR__ . '/../lib/TokenSetRatio.php';
 require_once __DIR__ . '/../lib/Matcher.php';
 require_once __DIR__ . '/../lib/PriceAnalyzer.php';
+require_once __DIR__ . '/../lib/BatchMatcher.php';
 
 // Load .env
 $envFile = dirname(__DIR__) . '/.env';
@@ -287,6 +288,91 @@ try {
                     'okala' => $okalaCandidates,
                 ],
             ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+            break;
+
+        // ==========================================
+        // Route: download-matcher-template (Excel template)
+        // ==========================================
+        case 'download-matcher-template':
+            BatchMatcher::streamBlankTemplate();
+            break;
+
+        // ==========================================
+        // Route: download-matcher-catalog (Full catalog with current mappings)
+        // ==========================================
+        case 'download-matcher-catalog':
+            BatchMatcher::streamCatalogWithMappings($dataStore);
+            break;
+
+        // ==========================================
+        // Route: upload-batch-matching (Bulk Excel/CSV upload)
+        // ==========================================
+        case 'upload-batch-matching':
+            if ($method !== 'POST') {
+                echo json_encode(['status' => 'error', 'message' => 'Method not allowed'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+            if (!isset($_FILES['file']) || $_FILES['file']['error'] !== UPLOAD_ERR_OK) {
+                echo json_encode(['status' => 'error', 'message' => 'لطفاً یک فایل معتبر اکسل (.xlsx / .xls) یا CSV انتخاب کنید.'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+
+            $tmpPath = $_FILES['file']['tmp_name'];
+            $origName = $_FILES['file']['name'];
+
+            $parsedRows = BatchMatcher::parseUploadedFile($tmpPath, $origName);
+            if (empty($parsedRows)) {
+                echo json_encode([
+                    'status' => 'error', 
+                    'message' => 'فرمت فایل معتبر نیست یا هیچ ردیف اطلاعاتی قابل استخراج در فایل یافت نشد. لطفاً از فایل نمونه استفاده کنید.'
+                ], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+
+            $conn = $dataStore->getConnection() ?? get_db_connection();
+            $result = BatchMatcher::applyBatchMatches($parsedRows, $conn);
+            echo json_encode(array_merge([
+                'status' => $result['success'] ? 'success' : 'error'
+            ], $result), JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+            break;
+
+        // ==========================================
+        // Route: run-batch-automatch (Intelligent Auto-Matcher with Review Queue)
+        // ==========================================
+        case 'run-batch-automatch':
+            $batchLimit = max(1, min(50, (int) ($_GET['limit'] ?? $requestData['limit'] ?? 10)));
+            $specificCodes = $requestData['product_codes'] ?? null;
+
+            $targetProducts = [];
+            if (is_array($specificCodes) && !empty($specificCodes)) {
+                foreach ($specificCodes as $c) {
+                    $p = $dataStore->getProductByCode((string)$c);
+                    if ($p) $targetProducts[] = $p;
+                }
+            } else {
+                $targetProducts = $dataStore->getUnmappedProducts($batchLimit);
+            }
+
+            if (empty($targetProducts)) {
+                echo json_encode([
+                    'status'  => 'success',
+                    'message' => 'تمام کالاهای کاتالوگ تطبیق یافته‌اند یا کالای تطبیق‌نیافته‌ای یافت نشد.',
+                    'total_evaluated' => 0,
+                    'auto_matched_count' => 0,
+                    'review_required_count' => 0,
+                    'not_found_count' => 0,
+                    'auto_matched' => [],
+                    'review_required' => [],
+                    'not_found' => [],
+                ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+                break;
+            }
+
+            $autoResults = BatchMatcher::runAutoMatchBatch($targetProducts, $dataStore);
+            echo json_encode(array_merge([
+                'status'  => 'success',
+                'message' => 'ارزیابی خودکار دسته‌جمعی با موفقیت به پایان رسید.'
+            ], $autoResults), JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
             break;
 
         // ==========================================
@@ -605,8 +691,11 @@ try {
                 }
 
                 // Status filter
+                if ($filter === 'mandatory_loss' && !$item['is_mandatory_loss']) continue;
+                if ($filter === 'optimal' && ($item['competitor_status']['key'] ?? '') !== 'optimal') continue;
                 if ($filter === 'overpriced' && ($item['competitor_status']['key'] ?? '') !== 'overpriced') continue;
-                if ($filter === 'underpriced' && ($item['competitor_status']['key'] ?? '') !== 'underpriced') continue;
+                if ($filter === 'too_cheap' && ($item['competitor_status']['key'] ?? '') !== 'too_cheap') continue;
+                if ($filter === 'underpriced' && ($item['competitor_status']['key'] ?? '') !== 'optimal' && ($item['competitor_status']['key'] ?? '') !== 'too_cheap') continue;
                 if ($filter === 'parity' && ($item['competitor_status']['key'] ?? '') !== 'parity') continue;
                 if ($filter === 'clamped' && !$item['is_clamped_mrp']) continue;
                 if ($filter === 'loss' && !$item['is_loss_making']) continue;
@@ -725,6 +814,9 @@ try {
             echo '.row-odd { background-color: #F8FAFC; }';
             echo '.badge-overpriced { background-color: #FEE2E2; color: #991B1B; font-weight: bold; text-align: center; }';
             echo '.badge-underpriced { background-color: #E6F9F4; color: #068A65; font-weight: bold; text-align: center; }';
+            echo '.badge-optimal { background-color: #ECFDF5; color: #047857; font-weight: bold; text-align: center; }';
+            echo '.badge-too-cheap { background-color: #EFF6FF; color: #1D4ED8; font-weight: bold; text-align: center; }';
+            echo '.badge-mandatory-loss { background-color: #FEE2E2; color: #DC2626; font-weight: bold; text-align: center; border: 1px solid #DC2626; }';
             echo '.badge-parity { background-color: #FEF3C7; color: #B45309; text-align: center; }';
             echo '.badge-clamped { background-color: #F3E8FF; color: #7E22CE; font-weight: bold; text-align: center; }';
             echo '.badge-loss { background-color: #FEE2E2; color: #DC2626; font-weight: bold; text-align: center; }';
@@ -738,69 +830,77 @@ try {
 
             // Title Banner
             echo '<tr>';
-            echo '<th colspan="16" class="header-title">📊 سامانه هوشمند رصد، تحلیل سود و مقایسه قیمت کالاها (اتاق قیمت)</th>';
+            echo '<th colspan="18" class="header-title">📊 سامانه هوشمند رصد، تحلیل سود و مقایسه قیمت کالاها (اتاق قیمت)</th>';
             echo '</tr>';
             echo '<tr>';
-            echo '<td colspan="16" class="header-sub">تاریخ گزارش: ' . date('Y/m/d H:i') . ' | واحد هوش تجاری رهباریان رابین | مبنای محاسبه: مالیات ۱۰٪ + زنجیره تامین ۹٪</td>';
+            echo '<td colspan="18" class="header-sub">استراتژی قیمت‌گذاری: همیشه ارزان‌ترین رقیب (۲٪ تا ۶٪ ارزان‌تر از کمترین رقیب) با پایش زیان اجباری | تاریخ گزارش: ' . date('Y/m/d H:i') . '</td>';
             echo '</tr>';
 
             // Spacer
-            echo '<tr><td colspan="16" style="height: 10px; background-color: #FFFFFF; border: none;"></td></tr>';
+            echo '<tr><td colspan="18" style="height: 10px; background-color: #FFFFFF; border: none;"></td></tr>';
 
             // Executive Summary KPIs Block
             echo '<tr>';
             echo '<th colspan="2" class="kpi-th">کل کالاها</th>';
             echo '<th colspan="3" class="kpi-th">میانگین سود واقعی</th>';
-            echo '<th colspan="3" class="kpi-th">میانگین شکاف سود</th>';
-            echo '<th colspan="3" class="kpi-th">گران‌تر از رقبا</th>';
-            echo '<th colspan="3" class="kpi-th">چسبیده به سقف MRP</th>';
-            echo '<th colspan="2" class="kpi-th">اقلام زیان‌ده واقعی</th>';
+            echo '<th colspan="3" class="kpi-th">اقلام زیان اجباری</th>';
+            echo '<th colspan="3" class="kpi-th">محدوده بهینه (۲٪ تا ۶٪)</th>';
+            echo '<th colspan="3" class="kpi-th">گران‌تر از هدف رقابتی</th>';
+            echo '<th colspan="2" class="kpi-th">چسبیده به سقف MRP</th>';
+            echo '<th colspan="2" class="kpi-th">اقلام زیان‌ده خالص</th>';
             echo '</tr>';
 
             echo '<tr>';
             echo '<td colspan="2" class="kpi-td">' . number_format($summary['total_products']) . '</td>';
             echo '<td colspan="3" class="kpi-td" style="color: #047857;">' . $summary['avg_real_profit'] . '٪</td>';
-            echo '<td colspan="3" class="kpi-td" style="color: #B45309;">' . $summary['avg_margin_gap'] . '٪</td>';
-            echo '<td colspan="3" class="kpi-td" style="color: #DC2626;">' . number_format($summary['overpriced_count']) . ' کالا</td>';
-            echo '<td colspan="3" class="kpi-td" style="color: #7E22CE;">' . number_format($summary['clamped_mrp_count']) . ' کالا</td>';
+            echo '<td colspan="3" class="kpi-td" style="color: #DC2626; font-weight: bold;">' . number_format($summary['mandatory_loss_count'] ?? 0) . ' کالا</td>';
+            echo '<td colspan="3" class="kpi-td" style="color: #047857; font-weight: bold;">' . number_format($summary['optimal_count'] ?? 0) . ' کالا</td>';
+            echo '<td colspan="3" class="kpi-td" style="color: #B45309;">' . number_format($summary['overpriced_count']) . ' کالا</td>';
+            echo '<td colspan="2" class="kpi-td" style="color: #7E22CE;">' . number_format($summary['clamped_mrp_count']) . ' کالا</td>';
             echo '<td colspan="2" class="kpi-td" style="color: #B91C1C;">' . number_format($summary['loss_making_count']) . ' کالا</td>';
             echo '</tr>';
 
             // Spacer
-            echo '<tr><td colspan="16" style="height: 12px; background-color: #FFFFFF; border: none;"></td></tr>';
+            echo '<tr><td colspan="18" style="height: 12px; background-color: #FFFFFF; border: none;"></td></tr>';
 
             // Table Column Headers
             echo '<tr>';
             echo '<th class="th-cell" style="width: 40px;">ردیف</th>';
             echo '<th class="th-cell" style="width: 80px;">کد کالا</th>';
-            echo '<th class="th-cell" style="width: 260px;">نام کالا</th>';
-            echo '<th class="th-cell" style="width: 100px;">برند</th>';
-            echo '<th class="th-cell" style="width: 180px;">گروه کالایی</th>';
+            echo '<th class="th-cell" style="width: 250px;">نام کالا</th>';
+            echo '<th class="th-cell" style="width: 90px;">برند</th>';
+            echo '<th class="th-cell" style="width: 150px;">گروه کالایی</th>';
             echo '<th class="th-cell" style="width: 110px;">قیمت فروش ما (تومان)</th>';
-            echo '<th class="th-cell" style="width: 110px;">قیمت مصرف‌کننده (تومان)</th>';
-            echo '<th class="th-cell" style="width: 100px;">هسته هزینه (تومان)</th>';
-            echo '<th class="th-cell" style="width: 85px;">سود واقعی</th>';
-            echo '<th class="th-cell" style="width: 85px;">سود اسمی</th>';
-            echo '<th class="th-cell" style="width: 85px;">شکاف سود</th>';
-            echo '<th class="th-cell" style="width: 95px;">تخفیف از MRP</th>';
-            echo '<th class="th-cell" style="width: 100px;">قیمت اسنپ (تومان)</th>';
-            echo '<th class="th-cell" style="width: 100px;">قیمت اکالا (تومان)</th>';
-            echo '<th class="th-cell" style="width: 120px;">وضعیت رقابتی</th>';
-            echo '<th class="th-cell" style="width: 90px;">سقف MRP</th>';
+            echo '<th class="th-cell" style="width: 105px;">قیمت مصرف‌کننده (تومان)</th>';
+            echo '<th class="th-cell" style="width: 95px;">بهای تامین (تومان)</th>';
+            echo '<th class="th-cell" style="width: 80px;">سود واقعی</th>';
+            echo '<th class="th-cell" style="width: 90px;">قیمت اسنپ (تومان)</th>';
+            echo '<th class="th-cell" style="width: 90px;">قیمت اکالا (تومان)</th>';
+            echo '<th class="th-cell" style="width: 100px;">کمترین رقیب (تومان)</th>';
+            echo '<th class="th-cell" style="width: 130px;">هدف رقابتی (۲٪ تا ۶٪-)</th>';
+            echo '<th class="th-cell" style="width: 130px;">وضعیت رقابتی</th>';
+            echo '<th class="th-cell" style="width: 85px;">زیان اجباری</th>';
+            echo '<th class="th-cell" style="width: 85px;">سقف MRP</th>';
             echo '</tr>';
 
             // Rows Loop
             $rowIndex = 1;
             foreach ($evaluated as $eval) {
                 $rowClass = ($rowIndex % 2 === 0) ? 'row-even' : 'row-odd';
+                $statusKey = $eval['competitor_status']['key'] ?? 'untracked';
                 $compClass = 'td-center';
-                if (($eval['competitor_status']['key'] ?? '') === 'overpriced') $compClass = 'badge-overpriced';
-                elseif (($eval['competitor_status']['key'] ?? '') === 'underpriced') $compClass = 'badge-underpriced';
-                elseif (($eval['competitor_status']['key'] ?? '') === 'parity') $compClass = 'badge-parity';
+                if ($statusKey === 'mandatory_loss') $compClass = 'badge-mandatory-loss';
+                elseif ($statusKey === 'optimal') $compClass = 'badge-optimal';
+                elseif ($statusKey === 'overpriced') $compClass = 'badge-overpriced';
+                elseif ($statusKey === 'too_cheap') $compClass = 'badge-too-cheap';
 
                 $profitClass = 'td-center';
                 if ($eval['real_profit_margin'] < 0) $profitClass = 'profit-loss';
                 elseif ($eval['real_profit_margin'] >= 15) $profitClass = 'profit-high';
+
+                $targetText = ($eval['target_price_min'] && $eval['target_price_max'])
+                    ? number_format($eval['target_price_min']) . ' تا ' . number_format($eval['target_price_max'])
+                    : '—';
 
                 echo "<tr class='{$rowClass}'>";
                 echo "<td class='td-cell td-center'>" . $rowIndex++ . "</td>";
@@ -810,14 +910,14 @@ try {
                 echo "<td class='td-cell' style='font-size: 8.5pt; color: #475569;'>" . htmlspecialchars((string)$eval['category']) . "</td>";
                 echo "<td class='td-cell td-num' style='font-weight: bold; color: #0284C7;'>" . number_format($eval['sale_price']) . "</td>";
                 echo "<td class='td-cell td-num'>" . ($eval['consumer_price'] > 0 ? number_format($eval['consumer_price']) : '—') . "</td>";
-                echo "<td class='td-cell td-num' style='color: #64748B;'>" . number_format($eval['core_cost']) . "</td>";
+                echo "<td class='td-cell td-num' style='color: #64748B;'>" . number_format($eval['buy_price']) . "</td>";
                 echo "<td class='td-cell {$profitClass}'>" . $eval['real_profit_margin'] . "٪</td>";
-                echo "<td class='td-cell td-center'>" . $eval['nominal_margin'] . "٪</td>";
-                echo "<td class='td-cell td-center' style='color: #B45309; font-weight: bold;'>" . $eval['margin_gap'] . "٪</td>";
-                echo "<td class='td-cell td-center'>" . $eval['mrp_discount_percent'] . "٪</td>";
                 echo "<td class='td-cell td-num'>" . ($eval['snapp_price'] ? number_format($eval['snapp_price']) : '—') . "</td>";
                 echo "<td class='td-cell td-num'>" . ($eval['okala_price'] ? number_format($eval['okala_price']) : '—') . "</td>";
+                echo "<td class='td-cell td-num' style='font-weight: bold;'>" . ($eval['lowest_competitor_price'] ? number_format($eval['lowest_competitor_price']) : '—') . "</td>";
+                echo "<td class='td-cell td-center' style='font-family: Consolas, monospace; font-size: 8.5pt;'>" . $targetText . "</td>";
                 echo "<td class='td-cell {$compClass}'>" . htmlspecialchars((string)($eval['competitor_status']['label'] ?? '—')) . "</td>";
+                echo "<td class='td-cell td-center' " . ($eval['is_mandatory_loss'] ? "style='background-color: #FEE2E2; color: #DC2626; font-weight: bold;'" : "") . ">" . ($eval['is_mandatory_loss'] ? '⚠️ بله' : 'خیر') . "</td>";
                 echo "<td class='td-cell td-center' " . ($eval['is_clamped_mrp'] ? "style='background-color: #F3E8FF; color: #7E22CE; font-weight: bold;'" : "") . ">" . ($eval['is_clamped_mrp'] ? 'سقف خورده' : 'عادی') . "</td>";
                 echo "</tr>";
             }
