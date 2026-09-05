@@ -53,7 +53,7 @@
                             <div class="card-icon card-logo-icon">
                                 <img src="assests/Erp.png" alt="ERP Logo" class="card-logo-img">
                             </div>
-                            <span class="card-badge badge-emerald" id="homeCatalogCount">کاتالوگ ERP</span>
+                            <span class="card-badge badge-emerald" id="homeCatalogCount">۴٬۴۲۴ کالا</span>
                         </div>
                         <h3 class="card-title">قیمت‌های ما</h3>
                         <p class="card-desc">مشاهده کامل کاتالوگ کالاها، کد کالا، بارکد، قیمت فروش شرکت و قیمت مصرف‌کننده.</p>
@@ -71,7 +71,7 @@
                             <div class="card-icon card-logo-icon">
                                 <img src="assests/website-snap.png" alt="Snapp Express Logo" class="card-logo-img">
                             </div>
-                            <span class="card-badge badge-snapp" id="homeSnappCount">اسنپ اکسپرس</span>
+                            <span class="card-badge badge-snapp" id="homeSnappCount">۲٬۵۶۴ کالا</span>
                         </div>
                         <h3 class="card-title">قیمت‌های اسنپ</h3>
                         <p class="card-desc">کاتالوگ کامل ذخیره شده، استعلام زنده، رصد تخفیف‌ها و تاریخچه نوسانات قیمت در اسنپ اکسپرس.</p>
@@ -89,7 +89,7 @@
                             <div class="card-icon card-logo-icon">
                                 <img src="assests/store-okala.png" alt="Okala Logo" class="card-logo-img">
                             </div>
-                            <span class="card-badge badge-okala" id="homeOkalaCount">اکالا / افق کوروش</span>
+                            <span class="card-badge badge-okala" id="homeOkalaCount">۵٬۰۴۰ کالا</span>
                         </div>
                         <h3 class="card-title">قیمت‌های اکالا</h3>
                         <p class="card-desc">کاتالوگ جامع ذخیره شده، استعلام زنده، درصدهای تخفیف و سوابق قیمت در فروشگاه‌های اکالا.</p>
@@ -118,14 +118,14 @@
                     </div>
                 </div>
 
-                <!-- Square 5: Smart Matching Engine (Phase 2) -->
+                <!-- Square 5: Smart Matching Engine -->
                 <div class="home-feature-card card-matcher" data-navigate="matcher">
                     <div>
                         <div class="card-header-flex">
                             <div class="card-icon card-logo-icon">
                                 <img src="assests/product matching.png" alt="Product Matching" class="card-logo-img">
                             </div>
-                            <span class="card-badge badge-purple">فاز ۲ (هوشمند)</span>
+                            <span class="card-badge badge-purple">تطبیق هوشمند</span>
                         </div>
                         <h3 class="card-title">موتور تطبیق هوشمند</h3>
                         <p class="card-desc">تطبیق خودکار کالاها با هوش مصنوعی بر اساس متن، برند و حجم و ذخیره پیوند کدهای رقبا.</p>
@@ -136,14 +136,14 @@
                     </div>
                 </div>
 
-                <!-- Square 6: History & Analytics (Phase 3) -->
+                <!-- Square 6: History & Analytics -->
                 <div class="home-feature-card card-analytics" data-navigate="analytics">
                     <div>
                         <div class="card-header-flex">
                             <div class="card-icon card-logo-icon">
                                 <img src="assests/price history.png" alt="Price History" class="card-logo-img">
                             </div>
-                            <span class="card-badge badge-pink">فاز ۳ (تحلیل)</span>
+                            <span class="card-badge badge-pink">تحلیل قیمت</span>
                         </div>
                         <h3 class="card-title">تاریخچه و تحلیل قیمت</h3>
                         <p class="card-desc">نمودارهای نوسان قیمت، بررسی اقلام گران‌تر/ارزان‌تر نسبت به رقبا و گزارش‌گیری اکسل.</p>
@@ -831,7 +831,7 @@
         </section>
 
         <!-- ==========================================
-             6. SMART MATCHER (PHASE 2)
+             6. SMART MATCHER
              ========================================== -->
         <section class="page-view" id="page-matcher">
             <div class="page-nav-bar">
@@ -840,12 +840,12 @@
                         <span>→</span> بازگشت به صفحه اصلی
                     </button>
                     <div>
-                        <h2 class="page-title"><img src="assests/product matching.png" alt="Product Matching" class="header-inline-logo"> موتور تطبیق هوشمند کالاها (فاز ۲)</h2>
+                        <h2 class="page-title"><img src="assests/product matching.png" alt="Product Matching" class="header-inline-logo"> موتور تطبیق هوشمند کالاها</h2>
                         <p class="page-subtitle">محاسبه خودکار درصد تطبیق، اعمال فرمول وزنی (۶۰٪ متن + ۲۵٪ برند + ۱۰٪ حجم + ۵٪ بسته) و انتساب دائمی کدهای رقبا</p>
                     </div>
                 </div>
                 <div style="display: flex; gap: 0.5rem; align-items: center;">
-                    <span class="card-badge badge-emerald" id="matcherActiveBadge">فاز ۲ فعال</span>
+                    <span class="card-badge badge-emerald" id="matcherActiveBadge">سیستم هوشمند فعال</span>
                 </div>
             </div>
 
@@ -1279,7 +1279,7 @@
         </div>
 
         <!-- ==========================================
-             7. ANALYTICS & PRICING ROOM (PHASE 3)
+             7. ANALYTICS & PRICING ROOM
              ========================================== -->
         <section class="page-view" id="page-analytics">
             <div class="page-nav-bar">

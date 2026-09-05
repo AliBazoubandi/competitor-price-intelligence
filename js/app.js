@@ -1,5 +1,5 @@
 /**
- * Multi-Page App Controller for Intelligent Price Comparison System (Phase 1 & Phase 2)
+ * Multi-Page App Controller for Intelligent Price Comparison System
  */
 document.addEventListener('DOMContentLoaded', () => {
     // ==========================================
@@ -426,14 +426,19 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             const res = await fetch('api/index.php?route=competitor-catalog-stats');
             const data = await res.json();
-            if (data.status === 'success' && data.stats) {
+            if (data.status === 'success') {
+                const snapp = data.snapp || data.stats?.snapp;
+                const okala = data.okala || data.stats?.okala;
+
                 const homeSnappCount = document.getElementById('homeSnappCount');
-                if (homeSnappCount && data.stats.snapp) {
-                    homeSnappCount.textContent = Number(data.stats.snapp.total_products || 0).toLocaleString('fa-IR') + ' کالا در اسنپ';
+                if (homeSnappCount && snapp) {
+                    const totalSnapp = Number(snapp.total_products || 0);
+                    homeSnappCount.textContent = `${totalSnapp.toLocaleString('fa-IR')} کالا`;
                 }
                 const homeOkalaCount = document.getElementById('homeOkalaCount');
-                if (homeOkalaCount && data.stats.okala) {
-                    homeOkalaCount.textContent = Number(data.stats.okala.total_products || 0).toLocaleString('fa-IR') + ' کالا در اکالا';
+                if (homeOkalaCount && okala) {
+                    const totalOkala = Number(okala.total_products || 0);
+                    homeOkalaCount.textContent = `${totalOkala.toLocaleString('fa-IR')} کالا`;
                 }
             }
         } catch (err) {
@@ -2452,7 +2457,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // ==========================================
-    // 7. PAGE: SMART MATCHER (PHASE 2 ENGINE)
+    // 7. PAGE: SMART MATCHER ENGINE
     // ==========================================
     const matcherSearchInput = document.getElementById('matcherSearchInput');
     const matcherRunBtn = document.getElementById('matcherRunBtn');
@@ -3519,7 +3524,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // ==========================================
-    // 7. PHASE 3: PRICE ANALYTICS & PRICING ROOM
+    // 7. PRICE ANALYTICS & PRICING ROOM
     // ==========================================
     let analyticsState = {
         page: 1,

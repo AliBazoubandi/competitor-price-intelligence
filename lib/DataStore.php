@@ -1198,7 +1198,7 @@ class DataStore
     }
 
     /**
-     * Search competitor candidate products from local database for intelligent matching (Phase 2)
+     * Search competitor candidate products from local database for intelligent matching
      *
      * @param string $platform 'snapp' or 'okala'
      * @param string $query Product title or search query

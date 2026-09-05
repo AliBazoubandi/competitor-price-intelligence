@@ -365,6 +365,10 @@ try {
 
             echo json_encode([
                 'status' => 'success',
+                'stats'  => [
+                    'snapp' => $snappStats,
+                    'okala' => $okalaStats,
+                ],
                 'snapp'  => $snappStats,
                 'okala'  => $okalaStats,
             ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
@@ -478,7 +482,7 @@ try {
             break;
 
         // ==========================================
-        // Route: match-product (Phase 2 Multi-Criteria Matcher)
+        // Route: match-product (Multi-Criteria Matcher)
         // ==========================================
         case 'match-product':
             $myProductCode = (string) ($requestData['my_product_code'] ?? $_GET['my_product_code'] ?? '');
@@ -695,7 +699,7 @@ try {
             break;
 
         // ==========================================
-        // Route: matched-products (Phase 2/Comparison Table)
+        // Route: matched-products (Comparison Table)
         // ==========================================
         case 'matched-products':
             $search        = trim((string) ($_GET['search'] ?? $requestData['search'] ?? ''));
@@ -862,7 +866,7 @@ try {
             break;
 
         // ==========================================
-        // Route: save-mapping (Phase 2 Master Mapping Persistence)
+        // Route: save-mapping (Master Mapping Persistence)
         // ==========================================
         case 'save-mapping':
             $myProductCode = (string) ($requestData['my_product_code'] ?? '');
@@ -955,7 +959,7 @@ try {
             break;
 
         // ==========================================
-        // Route: analytics-summary (Phase 3 Dashboard)
+        // Route: analytics-summary (Analytics Dashboard)
         // ==========================================
         case 'analytics-summary':
             $products = $dataStore->getProductsForAnalytics();
