@@ -985,18 +985,37 @@
                         </div>
                     </div>
 
-                    <div class="automatch-control-bar">
-                        <div style="display: flex; align-items: center; gap: 0.5rem;">
-                            <label for="autoMatchBatchLimit" style="font-size: 0.88rem; font-weight: 700; color: var(--color-text-muted);">تعداد کالای کاتالوگ در این دسته:</label>
-                            <select id="autoMatchBatchLimit" class="form-select-dark" style="padding: 0.45rem 1rem; border-radius: var(--radius-sm); font-size: 0.88rem; font-weight: 700;">
-                                <option value="10" selected>۱۰ کالا</option>
-                                <option value="25">۲۵ کالا</option>
-                                <option value="50">۵۰ کالا</option>
-                            </select>
+                    <div class="automatch-control-bar" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.85rem;">
+                        <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
+                            <div style="display: flex; align-items: center; gap: 0.4rem;">
+                                <label for="autoMatchBatchLimit" style="font-size: 0.88rem; font-weight: 700; color: var(--color-text-muted);">اندازه دسته:</label>
+                                <select id="autoMatchBatchLimit" class="form-select-dark" style="padding: 0.45rem 0.85rem; border-radius: var(--radius-sm); font-size: 0.88rem; font-weight: 700;">
+                                    <option value="10" selected>۱۰ کالا</option>
+                                    <option value="25">۲۵ کالا</option>
+                                    <option value="50">۵۰ کالا</option>
+                                    <option value="100">۱۰۰ کالا</option>
+                                </select>
+                            </div>
+                            <div id="autoMatchCursorBadge" style="display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.38rem 0.75rem; border-radius: var(--radius-sm); background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); font-size: 0.82rem; font-weight: 700; color: #E2E8F0;">
+                                <span>📍 موقعیت:</span>
+                                <span id="autoMatchCursorText" style="color: var(--c-lime);">کالای ۱ تا ۱۰</span>
+                            </div>
+                            <button type="button" class="btn btn-secondary" id="btnResetAutoMatchCursor" style="padding: 0.4rem 0.7rem; font-size: 0.8rem; font-weight: 700;" title="بازنشانی شمارنده و شروع مجدد از ابتدا">
+                                <span>🔄</span> از ابتدا
+                            </button>
                         </div>
-                        <button type="button" class="btn btn-primary" id="btnRunAutoMatcher" style="font-weight: 800;">
-                            <span>⚡</span> شروع تطبیق خودکار هوشمند کاتالوگ
-                        </button>
+
+                        <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                            <button type="button" class="btn btn-primary" id="btnRunAutoMatcher" style="font-weight: 800;">
+                                <span>⚡</span> تطبیق این دسته
+                            </button>
+                            <button type="button" class="btn" id="btnRunAutoMatcherContinuous" style="font-weight: 800; background: linear-gradient(135deg, #10B981 0%, #059669 100%); color: #ffffff; border: none; box-shadow: 0 4px 12px rgba(16, 185, 129, 0.25);">
+                                <span>🚀</span> تطبیق خودکار تا انتها
+                            </button>
+                            <button type="button" class="btn btn-warning" id="btnPauseAutoMatcher" style="font-weight: 800; display: none;">
+                                <span>⏸️</span> توقف موقت
+                            </button>
+                        </div>
                     </div>
 
                     <!-- Progress Indicator -->

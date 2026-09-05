@@ -2713,7 +2713,14 @@ document.addEventListener('DOMContentLoaded', () => {
     // =========================================================================
     // Intelligent Bulk Auto-Matcher with Manual Review Queue Controller
     // =========================================================================
+    // =========================================================================
+    // Intelligent Bulk Auto-Matcher with Hybrid Offset & Continuous Runner
+    // =========================================================================
     const btnRunAutoMatcher = document.getElementById('btnRunAutoMatcher');
+    const btnRunAutoMatcherContinuous = document.getElementById('btnRunAutoMatcherContinuous');
+    const btnPauseAutoMatcher = document.getElementById('btnPauseAutoMatcher');
+    const btnResetAutoMatchCursor = document.getElementById('btnResetAutoMatchCursor');
+    const autoMatchCursorText = document.getElementById('autoMatchCursorText');
     const autoMatchBatchLimit = document.getElementById('autoMatchBatchLimit');
     const autoMatchProgressWrap = document.getElementById('autoMatchProgressWrap');
     const autoMatchProgressFill = document.getElementById('autoMatchProgressFill');
@@ -2729,69 +2736,268 @@ document.addEventListener('DOMContentLoaded', () => {
     const autoMatchSuccessSection = document.getElementById('autoMatchSuccessSection');
     const autoMatchSuccessTableBody = document.getElementById('autoMatchSuccessTableBody');
 
-    let autoMatchInterval = null;
+    const autoMatchState = {
+        offset: 0,
+        totalUnmapped: 0,
+        isContinuous: false,
+        stopRequested: false,
+        sessionEvaluatedCodes: new Set(),
+        cumulativeMetrics: {
+            total_evaluated: 0,
+            auto_matched_count: 0,
+            review_required_count: 0,
+            not_found_count: 0,
+            auto_matched: [],
+            review_required: [],
+            not_found: [],
+        },
+    };
 
-    if (btnRunAutoMatcher) {
-        btnRunAutoMatcher.addEventListener('click', async () => {
-            const limit = parseInt(autoMatchBatchLimit ? autoMatchBatchLimit.value : '10', 10) || 10;
-            
-            btnRunAutoMatcher.disabled = true;
-            btnRunAutoMatcher.classList.add('loading');
-            if (autoMatchProgressWrap) autoMatchProgressWrap.style.display = 'block';
+    function updateAutoMatchCursorUI() {
+        if (!autoMatchCursorText) return;
+        const limit = parseInt(autoMatchBatchLimit ? autoMatchBatchLimit.value : '10', 10) || 10;
+        const from = autoMatchState.offset + 1;
+        const to = autoMatchState.offset + limit;
+        if (autoMatchState.totalUnmapped > 0) {
+            autoMatchCursorText.textContent = `کالای ${from.toLocaleString('fa-IR')} تا ${Math.min(to, autoMatchState.totalUnmapped).toLocaleString('fa-IR')} از ${autoMatchState.totalUnmapped.toLocaleString('fa-IR')}`;
+        } else {
+            autoMatchCursorText.textContent = `کالای ${from.toLocaleString('fa-IR')} تا ${to.toLocaleString('fa-IR')}`;
+        }
+    }
+
+    if (autoMatchBatchLimit) {
+        autoMatchBatchLimit.addEventListener('change', updateAutoMatchCursorUI);
+    }
+    updateAutoMatchCursorUI();
+
+    if (btnResetAutoMatchCursor) {
+        btnResetAutoMatchCursor.addEventListener('click', () => {
+            if (autoMatchState.isContinuous) {
+                showToast('ابتدا پردازش پیوسته را متوقف کنید.', 'warning');
+                return;
+            }
+            autoMatchState.offset = 0;
+            autoMatchState.sessionEvaluatedCodes.clear();
+            autoMatchState.cumulativeMetrics = {
+                total_evaluated: 0,
+                auto_matched_count: 0,
+                review_required_count: 0,
+                not_found_count: 0,
+                auto_matched: [],
+                review_required: [],
+                not_found: [],
+            };
+            updateAutoMatchCursorUI();
             if (autoMatchMetricsWrap) autoMatchMetricsWrap.style.display = 'none';
             if (autoMatchReviewQueueSection) autoMatchReviewQueueSection.style.display = 'none';
             if (autoMatchSuccessSection) autoMatchSuccessSection.style.display = 'none';
+            showToast('موقعیت و آمارهای تطبیق خودکار به ابتدای کاتالوگ بازنشانی شد.', 'info');
+        });
+    }
 
-            let currentPct = 5;
-            if (autoMatchProgressFill) autoMatchProgressFill.style.width = '5%';
-            if (autoMatchProgressPct) autoMatchProgressPct.textContent = '۵٪';
-            if (autoMatchProgressStatus) autoMatchProgressStatus.textContent = `در حال استخراج اطلاعات و جستجوی چندگانه در اسنپ و اکالا برای ${limit} کالا...`;
+    let autoMatchInterval = null;
 
-            autoMatchInterval = setInterval(() => {
-                if (currentPct < 88) {
-                    currentPct += Math.floor(Math.random() * 8) + 4;
-                    if (currentPct > 88) currentPct = 88;
-                    if (autoMatchProgressFill) autoMatchProgressFill.style.width = `${currentPct}%`;
-                    if (autoMatchProgressPct) autoMatchProgressPct.textContent = `${currentPct}%`;
+    async function executeAutoMatchBatch(isContinuous = false) {
+        const limit = parseInt(autoMatchBatchLimit ? autoMatchBatchLimit.value : '10', 10) || 10;
+
+        if (!isContinuous) {
+            if (btnRunAutoMatcher) {
+                btnRunAutoMatcher.disabled = true;
+                btnRunAutoMatcher.classList.add('loading');
+            }
+            if (btnRunAutoMatcherContinuous) btnRunAutoMatcherContinuous.disabled = true;
+        } else {
+            if (btnRunAutoMatcher) btnRunAutoMatcher.disabled = true;
+            if (btnRunAutoMatcherContinuous) {
+                btnRunAutoMatcherContinuous.style.display = 'none';
+            }
+            if (btnPauseAutoMatcher) {
+                btnPauseAutoMatcher.style.display = 'inline-flex';
+                btnPauseAutoMatcher.disabled = false;
+                btnPauseAutoMatcher.innerHTML = '<span>⏸️</span> توقف موقت';
+            }
+        }
+
+        if (autoMatchProgressWrap) autoMatchProgressWrap.style.display = 'block';
+
+        let currentPct = isContinuous && autoMatchState.totalUnmapped > 0
+            ? Math.min(95, Math.max(5, Math.round((autoMatchState.offset / autoMatchState.totalUnmapped) * 100)))
+            : 5;
+
+        if (autoMatchProgressFill) autoMatchProgressFill.style.width = `${currentPct}%`;
+        if (autoMatchProgressPct) autoMatchProgressPct.textContent = `${currentPct.toLocaleString('fa-IR')}٪`;
+        if (autoMatchProgressStatus) {
+            const startNum = (autoMatchState.offset + 1).toLocaleString('fa-IR');
+            const endNum = (autoMatchState.offset + limit).toLocaleString('fa-IR');
+            autoMatchProgressStatus.textContent = `در حال استعلام هوشمند کالاهای ${startNum} تا ${endNum} از اسنپ و اکالا...`;
+        }
+
+        clearInterval(autoMatchInterval);
+        autoMatchInterval = setInterval(() => {
+            const maxTarget = (isContinuous && autoMatchState.totalUnmapped > 0)
+                ? Math.min(95, Math.round(((autoMatchState.offset + limit) / autoMatchState.totalUnmapped) * 100))
+                : 88;
+            if (currentPct < maxTarget) {
+                currentPct += Math.floor(Math.random() * 5) + 2;
+                if (autoMatchProgressFill) autoMatchProgressFill.style.width = `${currentPct}%`;
+                if (autoMatchProgressPct) autoMatchProgressPct.textContent = `${currentPct.toLocaleString('fa-IR')}٪`;
+            }
+        }, 600);
+
+        try {
+            const response = await fetch('api/index.php?route=run-batch-automatch', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    limit: limit,
+                    offset: autoMatchState.offset,
+                    exclude_codes: Array.from(autoMatchState.sessionEvaluatedCodes)
+                })
+            });
+            const result = await response.json();
+
+            clearInterval(autoMatchInterval);
+
+            if (result.status === 'success') {
+                if (typeof result.total_unmapped === 'number') {
+                    autoMatchState.totalUnmapped = result.total_unmapped;
                 }
-            }, 800);
 
-            try {
-                const response = await fetch('api/index.php?route=run-batch-automatch', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ limit: limit })
-                });
-                const result = await response.json();
+                const evaluatedInBatch = result.evaluated_in_batch || result.total_evaluated || 0;
 
-                clearInterval(autoMatchInterval);
-                if (autoMatchProgressFill) autoMatchProgressFill.style.width = '100%';
-                if (autoMatchProgressPct) autoMatchProgressPct.textContent = '۱۰۰٪';
-                if (autoMatchProgressStatus) autoMatchProgressStatus.textContent = 'پردازش کامل شد!';
+                // Track evaluated codes to avoid repeating stuck items
+                if (Array.isArray(result.auto_matched)) {
+                    result.auto_matched.forEach(item => {
+                        if (item.code) autoMatchState.sessionEvaluatedCodes.add(String(item.code));
+                    });
+                }
+                if (Array.isArray(result.review_required)) {
+                    result.review_required.forEach(item => {
+                        if (item.code) autoMatchState.sessionEvaluatedCodes.add(String(item.code));
+                    });
+                }
+                if (Array.isArray(result.not_found)) {
+                    result.not_found.forEach(item => {
+                        if (item.code) autoMatchState.sessionEvaluatedCodes.add(String(item.code));
+                    });
+                }
 
-                setTimeout(() => {
-                    if (autoMatchProgressWrap) autoMatchProgressWrap.style.display = 'none';
-                }, 700);
+                // Advance cursor
+                autoMatchState.offset = (typeof result.next_offset === 'number')
+                    ? result.next_offset
+                    : (autoMatchState.offset + evaluatedInBatch);
 
-                btnRunAutoMatcher.disabled = false;
-                btnRunAutoMatcher.classList.remove('loading');
+                // Accumulate metrics
+                autoMatchState.cumulativeMetrics.total_evaluated += evaluatedInBatch;
+                autoMatchState.cumulativeMetrics.auto_matched_count += (result.auto_matched_count || 0);
+                autoMatchState.cumulativeMetrics.review_required_count += (result.review_required_count || 0);
+                autoMatchState.cumulativeMetrics.not_found_count += (result.not_found_count || 0);
 
-                if (result.status === 'success') {
-                    renderAutoMatchResults(result);
-                    showToast(`پردازش خودکار ${result.total_evaluated || 0} کالا با موفقیت به پایان رسید`, 'success');
+                if (Array.isArray(result.auto_matched) && result.auto_matched.length > 0) {
+                    autoMatchState.cumulativeMetrics.auto_matched.push(...result.auto_matched);
+                }
+                if (Array.isArray(result.review_required) && result.review_required.length > 0) {
+                    autoMatchState.cumulativeMetrics.review_required.push(...result.review_required);
+                }
+                if (Array.isArray(result.not_found) && result.not_found.length > 0) {
+                    autoMatchState.cumulativeMetrics.not_found.push(...result.not_found);
+                }
+
+                updateAutoMatchCursorUI();
+                renderAutoMatchResults(autoMatchState.cumulativeMetrics);
+
+                if (evaluatedInBatch > 0) {
                     loadInternalCatalog();
                     compState.categoriesPopulated = false;
                     loadComparisonTable();
-                } else {
-                    showToast(result.message || 'خطا در اجرای تطبیق خودکار', 'error');
                 }
-            } catch (err) {
-                clearInterval(autoMatchInterval);
+
+                // If continuous mode and more items exist and stop wasn't requested
+                const hasMore = Boolean(result.has_more) && evaluatedInBatch > 0;
+                if (isContinuous && hasMore && !autoMatchState.stopRequested) {
+                    const pct = autoMatchState.totalUnmapped > 0
+                        ? Math.min(100, Math.round((autoMatchState.offset / autoMatchState.totalUnmapped) * 100))
+                        : 50;
+                    if (autoMatchProgressFill) autoMatchProgressFill.style.width = `${pct}%`;
+                    if (autoMatchProgressPct) autoMatchProgressPct.textContent = `${pct.toLocaleString('fa-IR')}٪`;
+                    if (autoMatchProgressStatus) {
+                        autoMatchProgressStatus.textContent = `پردازش دسته بعدی در حال انجام است (${autoMatchState.cumulativeMetrics.total_evaluated.toLocaleString('fa-IR')} کالا بررسی شد)...`;
+                    }
+
+                    setTimeout(() => {
+                        executeAutoMatchBatch(true);
+                    }, 400);
+                    return;
+                }
+
+                // Finish
+                if (autoMatchProgressFill) autoMatchProgressFill.style.width = '100%';
+                if (autoMatchProgressPct) autoMatchProgressPct.textContent = '۱۰۰٪';
+                if (autoMatchProgressStatus) {
+                    autoMatchProgressStatus.textContent = autoMatchState.stopRequested
+                        ? 'پردازش توسط کاربر متوقف شد.'
+                        : 'پردازش کامل شد!';
+                }
+
+                setTimeout(() => {
+                    if (autoMatchProgressWrap) autoMatchProgressWrap.style.display = 'none';
+                }, 800);
+
+                if (autoMatchState.stopRequested) {
+                    showToast(`پردازش متوقف شد. در مجموع ${autoMatchState.cumulativeMetrics.total_evaluated.toLocaleString('fa-IR')} کالا ارزیابی گردید.`, 'info');
+                } else if (isContinuous) {
+                    showToast(`پردازش پیوسته کاتالوگ کامل شد! ${autoMatchState.cumulativeMetrics.total_evaluated.toLocaleString('fa-IR')} کالا بررسی گردید.`, 'success');
+                } else {
+                    showToast(`دسته ${evaluatedInBatch.toLocaleString('fa-IR')} کالا با موفقیت پردازش شد (موقعیت بعدی: کالای ${(autoMatchState.offset + 1).toLocaleString('fa-IR')}).`, 'success');
+                }
+            } else {
+                showToast(result.message || 'خطا در اجرای تطبیق خودکار', 'error');
                 if (autoMatchProgressWrap) autoMatchProgressWrap.style.display = 'none';
-                btnRunAutoMatcher.disabled = false;
-                btnRunAutoMatcher.classList.remove('loading');
-                showToast('خطا در برقراری ارتباط با سرور: ' + err.message, 'error');
             }
+        } catch (err) {
+            clearInterval(autoMatchInterval);
+            if (autoMatchProgressWrap) autoMatchProgressWrap.style.display = 'none';
+            showToast('خطا در برقراری ارتباط با سرور: ' + err.message, 'error');
+        } finally {
+            if (!autoMatchState.isContinuous || autoMatchState.stopRequested) {
+                autoMatchState.isContinuous = false;
+                autoMatchState.stopRequested = false;
+                if (btnRunAutoMatcher) {
+                    btnRunAutoMatcher.disabled = false;
+                    btnRunAutoMatcher.classList.remove('loading');
+                }
+                if (btnRunAutoMatcherContinuous) {
+                    btnRunAutoMatcherContinuous.style.display = 'inline-flex';
+                    btnRunAutoMatcherContinuous.disabled = false;
+                }
+                if (btnPauseAutoMatcher) {
+                    btnPauseAutoMatcher.style.display = 'none';
+                }
+            }
+        }
+    }
+
+    if (btnRunAutoMatcher) {
+        btnRunAutoMatcher.addEventListener('click', () => {
+            autoMatchState.isContinuous = false;
+            autoMatchState.stopRequested = false;
+            executeAutoMatchBatch(false);
+        });
+    }
+
+    if (btnRunAutoMatcherContinuous) {
+        btnRunAutoMatcherContinuous.addEventListener('click', () => {
+            autoMatchState.isContinuous = true;
+            autoMatchState.stopRequested = false;
+            executeAutoMatchBatch(true);
+        });
+    }
+
+    if (btnPauseAutoMatcher) {
+        btnPauseAutoMatcher.addEventListener('click', () => {
+            autoMatchState.stopRequested = true;
+            btnPauseAutoMatcher.disabled = true;
+            btnPauseAutoMatcher.innerHTML = '<span>⏳</span> در حال توقف پس از دسته فعلی...';
         });
     }
 

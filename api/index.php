@@ -663,38 +663,61 @@ try {
         // Route: run-batch-automatch (Intelligent Auto-Matcher with Review Queue)
         // ==========================================
         case 'run-batch-automatch':
-            $batchLimit = max(1, min(50, (int) ($_GET['limit'] ?? $requestData['limit'] ?? 10)));
+            $batchLimit = max(1, min(100, (int) ($_GET['limit'] ?? $requestData['limit'] ?? 10)));
+            $offset = max(0, (int) ($_GET['offset'] ?? $requestData['offset'] ?? 0));
+            $excludeCodes = is_array($requestData['exclude_codes'] ?? null) ? $requestData['exclude_codes'] : [];
             $specificCodes = $requestData['product_codes'] ?? null;
+
+            $totalUnmapped = $dataStore->getUnmappedProductsCount($excludeCodes);
 
             $targetProducts = [];
             if (is_array($specificCodes) && !empty($specificCodes)) {
                 foreach ($specificCodes as $c) {
                     $p = $dataStore->getProductByCode((string)$c);
-                    if ($p) $targetProducts[] = $p;
+                    if ($p) {
+                        $targetProducts[] = $p;
+                    }
                 }
             } else {
-                $targetProducts = $dataStore->getUnmappedProducts($batchLimit);
+                $targetProducts = $dataStore->getUnmappedProducts($batchLimit, $offset, $excludeCodes);
             }
 
             if (empty($targetProducts)) {
                 echo json_encode([
-                    'status'  => 'success',
-                    'message' => 'تمام کالاهای کاتالوگ تطبیق یافته‌اند یا کالای تطبیق‌نیافته‌ای یافت نشد.',
-                    'total_evaluated' => 0,
+                    'status'             => 'success',
+                    'message'            => 'تمام کالاهای کاتالوگ تطبیق یافته‌اند یا کالای دیگری برای بررسی در این موقعیت یافت نشد.',
+                    'total_evaluated'    => 0,
+                    'offset'             => $offset,
+                    'limit'              => $batchLimit,
+                    'total_unmapped'     => $totalUnmapped,
+                    'has_more'           => false,
+                    'next_offset'        => $offset,
                     'auto_matched_count' => 0,
                     'review_required_count' => 0,
-                    'not_found_count' => 0,
-                    'auto_matched' => [],
-                    'review_required' => [],
-                    'not_found' => [],
+                    'not_found_count'    => 0,
+                    'auto_matched'       => [],
+                    'review_required'    => [],
+                    'not_found'          => [],
                 ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
                 break;
             }
 
             $autoResults = BatchMatcher::runAutoMatchBatch($targetProducts, $dataStore);
+
+            $countInBatch = count($targetProducts);
+            $nextOffset = $offset + $countInBatch;
+            $remaining = max(0, $totalUnmapped - $countInBatch);
+            $hasMore = ($countInBatch === $batchLimit && $remaining > 0);
+
             echo json_encode(array_merge([
-                'status'  => 'success',
-                'message' => 'ارزیابی خودکار دسته‌جمعی با موفقیت به پایان رسید.'
+                'status'             => 'success',
+                'message'            => 'ارزیابی خودکار دسته‌جمعی با موفقیت به پایان رسید.',
+                'offset'             => $offset,
+                'limit'              => $batchLimit,
+                'total_unmapped'     => $totalUnmapped,
+                'evaluated_in_batch' => $countInBatch,
+                'next_offset'        => $nextOffset,
+                'has_more'           => $hasMore,
             ], $autoResults), JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
             break;
 

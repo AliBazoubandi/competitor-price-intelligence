@@ -301,10 +301,34 @@ class DataStore
 
     /**
      * Get unmapped products from catalog (missing either Snapp or Okala code)
+     *
+     * @param int $limit Max items to return
+     * @param int $offset Offset for pagination
+     * @param array<string> $excludeCodes Product codes to exclude (e.g. already evaluated)
+     * @return array<int, array<string, mixed>>
      */
-    public function getUnmappedProducts(int $limit = 25): array
+    public function getUnmappedProducts(int $limit = 25, int $offset = 0, array $excludeCodes = []): array
     {
-        if (!$this->isHealthy()) return [];
+        if (!$this->isHealthy()) {
+            return [];
+        }
+
+        $where = "((m.snap_product_code IS NULL OR m.snap_product_code = '')
+               OR (m.okala_product_code IS NULL OR m.okala_product_code = ''))";
+
+        $types = '';
+        $params = [];
+
+        if (!empty($excludeCodes)) {
+            $filteredCodes = array_values(array_filter(array_map('strval', $excludeCodes)));
+            if (!empty($filteredCodes)) {
+                $placeholders = implode(',', array_fill(0, count($filteredCodes), '?'));
+                $where .= " AND m.my_product_code NOT IN ($placeholders)";
+                $types .= str_repeat('s', count($filteredCodes));
+                $params = array_merge($params, $filteredCodes);
+            }
+        }
+
         $sql = "SELECT 
                     m.my_product_code,
                     m.product_name,
@@ -317,17 +341,65 @@ class DataStore
                     COALESCE(v.consumer_price, 0) as consumer_price
                 FROM product_mapping m
                 LEFT JOIN varanegar v ON m.my_product_code = v.my_product_code
-                WHERE (m.snap_product_code IS NULL OR m.snap_product_code = '')
-                   OR (m.okala_product_code IS NULL OR m.okala_product_code = '')
+                WHERE {$where}
                 ORDER BY m.id ASC
-                LIMIT ?";
+                LIMIT ? OFFSET ?";
+
+        $types .= 'ii';
+        $params[] = max(1, $limit);
+        $params[] = max(0, $offset);
+
         $stmt = $this->conn->prepare($sql);
-        if (!$stmt) return [];
-        $stmt->bind_param('i', $limit);
+        if (!$stmt) {
+            return [];
+        }
+        $stmt->bind_param($types, ...$params);
         $stmt->execute();
         $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
         $stmt->close();
         return $rows;
+    }
+
+    /**
+     * Get total count of unmapped products in catalog
+     *
+     * @param array<string> $excludeCodes Optional product codes to exclude
+     * @return int
+     */
+    public function getUnmappedProductsCount(array $excludeCodes = []): int
+    {
+        if (!$this->isHealthy()) {
+            return 0;
+        }
+
+        $where = "((m.snap_product_code IS NULL OR m.snap_product_code = '')
+               OR (m.okala_product_code IS NULL OR m.okala_product_code = ''))";
+
+        $types = '';
+        $params = [];
+
+        if (!empty($excludeCodes)) {
+            $filteredCodes = array_values(array_filter(array_map('strval', $excludeCodes)));
+            if (!empty($filteredCodes)) {
+                $placeholders = implode(',', array_fill(0, count($filteredCodes), '?'));
+                $where .= " AND m.my_product_code NOT IN ($placeholders)";
+                $types .= str_repeat('s', count($filteredCodes));
+                $params = array_merge($params, $filteredCodes);
+            }
+        }
+
+        $sql = "SELECT COUNT(*) as cnt FROM product_mapping m WHERE {$where}";
+        $stmt = $this->conn->prepare($sql);
+        if (!$stmt) {
+            return 0;
+        }
+        if (!empty($params)) {
+            $stmt->bind_param($types, ...$params);
+        }
+        $stmt->execute();
+        $res = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+        return (int)($res['cnt'] ?? 0);
     }
 
     /**
