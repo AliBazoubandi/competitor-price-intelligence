@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/ErpConnector.php';
+require_once __DIR__ . '/JalaliDate.php';
 
 /**
  * DataStore persistence layer using native mysqli prepared statements
@@ -508,6 +509,7 @@ class DataStore
             $result = $stmt->get_result();
             $history = [];
             while ($row = $result->fetch_assoc()) {
+                $row['created_at_jalali'] = JalaliDate::format($row['created_at'] ?? null, 'Y/m/d H:i');
                 $history[] = $row;
             }
             $stmt->close();
@@ -830,5 +832,514 @@ class DataStore
         }
 
         return $products;
+    }
+
+    /**
+     * Get paginated competitor products for Snapp or Okala
+     *
+     * @param string $platform 'snapp' or 'okala'
+     * @param string $search Search term
+     * @param string $category Category filter
+     * @param string $brand Brand filter
+     * @param string $discountFilter 'all', 'discounted', 'high_discount', 'in_stock'
+     * @param int $page 1-based page
+     * @param int $limit Items per page
+     * @param string $sortBy Column to sort by
+     * @param string $sortDir 'asc' or 'desc'
+     * @return array{data: array<int, array<string, mixed>>, total: int, page: int, limit: int, total_pages: int}
+     */
+    public function getCompetitorProductsPaginated(
+        string $platform,
+        string $search = '',
+        string $category = '',
+        string $brand = '',
+        string $discountFilter = 'all',
+        int $page = 1,
+        int $limit = 50,
+        string $sortBy = 'updated_at',
+        string $sortDir = 'desc',
+        string $vendor = ''
+    ): array {
+        $page = max(1, $page);
+        $limit = ($limit > 0) ? min(200, $limit) : 50;
+        $offset = ($page - 1) * $limit;
+
+        if (!$this->isHealthy()) {
+            return [
+                'data'        => [],
+                'total'       => 0,
+                'page'        => $page,
+                'limit'       => $limit,
+                'total_pages' => 0,
+            ];
+        }
+
+        $platform = ($platform === 'okala') ? 'okala' : 'snapp';
+        $where = ["platform = ?"];
+        $types = "s";
+        $params = [$platform];
+
+        // Search Filter
+        $search = trim($search);
+        if ($search !== '') {
+            $where[] = "(title LIKE ? OR platform_product_id LIKE ? OR brand_name LIKE ? OR category_name LIKE ? OR vendor_name LIKE ?)";
+            $like = "%{$search}%";
+            $types .= "sssss";
+            $params[] = $like;
+            $params[] = $like;
+            $params[] = $like;
+            $params[] = $like;
+            $params[] = $like;
+        }
+
+        // Category Filter
+        if ($category !== '') {
+            $where[] = "category_name = ?";
+            $types .= "s";
+            $params[] = $category;
+        }
+
+        // Brand Filter
+        if ($brand !== '') {
+            $where[] = "brand_name = ?";
+            $types .= "s";
+            $params[] = $brand;
+        }
+
+        // Supplier / Vendor Filter
+        $vendor = trim($vendor);
+        if ($vendor !== '') {
+            $where[] = "vendor_name = ?";
+            $types .= "s";
+            $params[] = $vendor;
+        }
+
+        // Discount Filter
+        if ($discountFilter === 'discounted') {
+            $where[] = "discount_percentage > 0";
+        } elseif ($discountFilter === 'high_discount') {
+            $where[] = "discount_percentage >= 20";
+        } elseif ($discountFilter === 'in_stock') {
+            $where[] = "(stock_count IS NULL OR stock_count > 0)";
+        }
+
+        $whereClause = implode(" AND ", $where);
+
+        // 1. Get Total Count
+        $countSql = "SELECT COUNT(*) as cnt FROM competitor_products WHERE {$whereClause}";
+        $stmtCount = $this->conn->prepare($countSql);
+        $total = 0;
+        if ($stmtCount) {
+            $stmtCount->bind_param($types, ...$params);
+            $stmtCount->execute();
+            $res = $stmtCount->get_result();
+            if ($row = $res->fetch_assoc()) {
+                $total = (int) $row['cnt'];
+            }
+            $stmtCount->close();
+        }
+
+        // 2. Validate sort columns
+        $validSorts = [
+            'updated_at'          => 'updated_at',
+            'created_at'          => 'created_at',
+            'price'               => 'price',
+            'discounted_price'    => 'discounted_price',
+            'discount_percentage' => 'discount_percentage',
+            'title'               => 'title',
+            'platform_product_id' => 'platform_product_id',
+        ];
+        $sortColumn = $validSorts[$sortBy] ?? 'updated_at';
+        $sortDirection = (strtolower($sortDir) === 'asc') ? 'ASC' : 'DESC';
+
+        // 3. Fetch Page Rows
+        $sql = "SELECT id, platform, platform_product_id, title, brand_name, category_name,
+                       price, discounted_price, discount_percentage, stock_count, 
+                       image_url, vendor_name, created_at, updated_at
+                FROM competitor_products 
+                WHERE {$whereClause}
+                ORDER BY {$sortColumn} {$sortDirection}
+                LIMIT ? OFFSET ?";
+
+        $typesWithLimit = $types . "ii";
+        $paramsWithLimit = array_merge($params, [$limit, $offset]);
+
+        $rows = [];
+        $stmt = $this->conn->prepare($sql);
+        if ($stmt) {
+            $stmt->bind_param($typesWithLimit, ...$paramsWithLimit);
+            $stmt->execute();
+            $result = $stmt->get_result();
+            while ($row = $result->fetch_assoc()) {
+                $row['price'] = (float) $row['price'];
+                $row['discounted_price'] = (float) $row['discounted_price'];
+                $row['discount_percentage'] = (int) $row['discount_percentage'];
+                $rows[] = $row;
+            }
+            $stmt->close();
+        }
+
+        return [
+            'data'        => $rows,
+            'total'       => $total,
+            'page'        => $page,
+            'limit'       => $limit,
+            'total_pages' => (int) ceil($total / $limit),
+        ];
+    }
+
+    /**
+     * Get summary KPI stats for a competitor platform
+     *
+     * @param string $platform 'snapp' or 'okala'
+     * @return array<string, mixed>
+     */
+    public function getCompetitorCatalogStats(string $platform): array
+    {
+        if (!$this->isHealthy()) {
+            return [
+                'total_products'      => 0,
+                'discounted_products' => 0,
+                'avg_discount_pct'    => 0,
+                'in_stock_products'   => 0,
+                'last_updated'        => null,
+            ];
+        }
+
+        $platform = ($platform === 'okala') ? 'okala' : 'snapp';
+        $sql = "SELECT 
+                    COUNT(*) as total_products,
+                    SUM(CASE WHEN discount_percentage > 0 THEN 1 ELSE 0 END) as discounted_products,
+                    ROUND(AVG(CASE WHEN discount_percentage > 0 THEN discount_percentage ELSE NULL END), 1) as avg_discount_pct,
+                    SUM(CASE WHEN stock_count IS NULL OR stock_count > 0 THEN 1 ELSE 0 END) as in_stock_products,
+                    MAX(updated_at) as last_updated
+                FROM competitor_products
+                WHERE platform = ?";
+
+        $stmt = $this->conn->prepare($sql);
+        if ($stmt) {
+            $stmt->bind_param('s', $platform);
+            $stmt->execute();
+            $row = $stmt->get_result()->fetch_assoc();
+            $stmt->close();
+
+            if ($row) {
+                return [
+                    'total_products'      => (int) ($row['total_products'] ?? 0),
+                    'discounted_products' => (int) ($row['discounted_products'] ?? 0),
+                    'avg_discount_pct'    => (float) ($row['avg_discount_pct'] ?? 0),
+                    'in_stock_products'   => (int) ($row['in_stock_products'] ?? 0),
+                    'last_updated'        => $row['last_updated'] ?? null,
+                    'last_updated_jalali' => JalaliDate::format($row['last_updated'] ?? null, 'Y/m/d H:i'),
+                ];
+            }
+        }
+
+        return [
+            'total_products'      => 0,
+            'discounted_products' => 0,
+            'avg_discount_pct'    => 0,
+            'in_stock_products'   => 0,
+            'last_updated'        => null,
+            'last_updated_jalali' => '—',
+        ];
+    }
+
+    /**
+     * Get detailed price history for a specific competitor product
+     *
+     * @param string $platform 'snapp' or 'okala'
+     * @param string $productId Platform product ID
+     * @param int $limit
+     * @return array{history: array<int, array<string, mixed>>, stats: array<string, mixed>}
+     */
+    public function getCompetitorDetailedPriceHistory(string $platform, string $productId, int $limit = 60): array
+    {
+        if (!$this->isHealthy()) {
+            return ['history' => [], 'stats' => []];
+        }
+
+        $platform = ($platform === 'okala') ? 'okala' : 'snapp';
+        $productId = trim($productId);
+
+        // Fetch product info
+        $prodInfo = null;
+        $stmtProd = $this->conn->prepare("SELECT platform, platform_product_id, title, brand_name, category_name, price, discounted_price, discount_percentage, image_url, vendor_name, updated_at FROM competitor_products WHERE platform = ? AND platform_product_id = ?");
+        if ($stmtProd) {
+            $stmtProd->bind_param('ss', $platform, $productId);
+            $stmtProd->execute();
+            $prodInfo = $stmtProd->get_result()->fetch_assoc();
+            $stmtProd->close();
+        }
+
+        // Fetch history points
+        $sql = "SELECT id, platform, platform_product_id, price, discounted_price, discount_percentage, recorded_at
+                FROM competitor_price_history
+                WHERE platform = ? AND platform_product_id = ?
+                ORDER BY recorded_at ASC";
+
+        $historyPoints = [];
+        $stmt = $this->conn->prepare($sql);
+        if ($stmt) {
+            $stmt->bind_param('ss', $platform, $productId);
+            $stmt->execute();
+            $result = $stmt->get_result();
+            while ($row = $result->fetch_assoc()) {
+                $row['price'] = (float) $row['price'];
+                $row['discounted_price'] = (float) $row['discounted_price'];
+                $row['discount_percentage'] = (int) $row['discount_percentage'];
+                $row['recorded_at_jalali'] = JalaliDate::format($row['recorded_at'] ?? null, 'Y/m/d H:i:s');
+                $historyPoints[] = $row;
+            }
+            $stmt->close();
+        }
+
+        // Calculate deltas between consecutive points
+        $enriched = [];
+        $prevPoint = null;
+        $prices = [];
+
+        foreach ($historyPoints as $point) {
+            $diffAmount = 0.0;
+            $diffPct = 0.0;
+            if ($prevPoint !== null) {
+                $prevPrice = (float) $prevPoint['discounted_price'];
+                $currPrice = (float) $point['discounted_price'];
+                if ($prevPrice > 0) {
+                    $diffAmount = $currPrice - $prevPrice;
+                    $diffPct = round((($currPrice - $prevPrice) / $prevPrice) * 100, 1);
+                }
+            }
+
+            $prices[] = (float) $point['discounted_price'];
+            $enriched[] = array_merge($point, [
+                'diff_amount' => $diffAmount,
+                'diff_pct'    => $diffPct,
+            ]);
+            $prevPoint = $point;
+        }
+
+        // Return most recent first
+        $reversed = array_reverse($enriched);
+        if ($limit > 0) {
+            $reversed = array_slice($reversed, 0, $limit);
+        }
+
+        // Calculate summary statistics
+        $minPrice = !empty($prices) ? min($prices) : (float)($prodInfo['discounted_price'] ?? 0);
+        $maxPrice = !empty($prices) ? max($prices) : (float)($prodInfo['discounted_price'] ?? 0);
+        $avgPrice = !empty($prices) ? round(array_sum($prices) / count($prices)) : (float)($prodInfo['discounted_price'] ?? 0);
+        $firstPrice = !empty($prices) ? $prices[0] : (float)($prodInfo['discounted_price'] ?? 0);
+        $latestPrice = !empty($prices) ? end($prices) : (float)($prodInfo['discounted_price'] ?? 0);
+
+        $overallChangeAmount = round($latestPrice - $firstPrice);
+        $overallChangePct = ($firstPrice > 0) ? round((($latestPrice - $firstPrice) / $firstPrice) * 100, 1) : 0.0;
+
+        return [
+            'product' => $prodInfo,
+            'history' => $reversed,
+            'stats'   => [
+                'total_records'          => count($historyPoints),
+                'current_price'          => $latestPrice,
+                'initial_price'          => $firstPrice,
+                'min_price'              => $minPrice,
+                'max_price'              => $maxPrice,
+                'avg_price'              => $avgPrice,
+                'overall_change_amount'  => $overallChangeAmount,
+                'overall_change_pct'     => $overallChangePct,
+            ],
+        ];
+    }
+
+    /**
+     * Get unique categories and brands for filter dropdowns
+     *
+     * @param string $platform 'snapp' or 'okala'
+     * @return array{categories: array<string>, brands: array<string>}
+     */
+    public function getCompetitorFilterOptions(string $platform): array
+    {
+        if (!$this->isHealthy()) {
+            return ['categories' => [], 'brands' => [], 'suppliers' => [], 'vendors' => []];
+        }
+
+        $platform = ($platform === 'okala') ? 'okala' : 'snapp';
+
+        $categories = [];
+        $resCat = $this->conn->query("SELECT DISTINCT category_name FROM competitor_products WHERE platform = '{$platform}' AND category_name IS NOT NULL AND category_name != '' AND category_name != 'عمومی' ORDER BY category_name ASC");
+        if ($resCat) {
+            while ($r = $resCat->fetch_row()) {
+                $categories[] = $r[0];
+            }
+        }
+
+        $brands = [];
+        $resBr = $this->conn->query("SELECT DISTINCT brand_name FROM competitor_products WHERE platform = '{$platform}' AND brand_name IS NOT NULL AND brand_name != '' AND brand_name != '—' ORDER BY brand_name ASC");
+        if ($resBr) {
+            while ($r = $resBr->fetch_row()) {
+                $brands[] = $r[0];
+            }
+        }
+
+        $suppliers = [];
+        $resSup = $this->conn->query("SELECT DISTINCT vendor_name FROM competitor_products WHERE platform = '{$platform}' AND vendor_name IS NOT NULL AND vendor_name != '' ORDER BY vendor_name ASC");
+        if ($resSup) {
+            while ($r = $resSup->fetch_row()) {
+                $suppliers[] = $r[0];
+            }
+        }
+
+        return [
+            'categories' => $categories,
+            'brands'     => $brands,
+            'suppliers'  => $suppliers,
+            'vendors'    => $suppliers,
+        ];
+    }
+
+    /**
+     * Search competitor candidate products from local database for intelligent matching (Phase 2)
+     *
+     * @param string $platform 'snapp' or 'okala'
+     * @param string $query Product title or search query
+     * @param string|null $brand Optional brand name
+     * @param int $limit Maximum candidates to fetch from DB
+     * @return array<int, array<string, mixed>>
+     */
+    public function searchCompetitorCandidates(string $platform, string $query, ?string $brand = null, int $limit = 50): array
+    {
+        if (!$this->isHealthy()) {
+            return [];
+        }
+
+        $platform = ($platform === 'okala') ? 'okala' : 'snapp';
+        
+        $brand = ($brand !== null && trim($brand) !== '') ? trim($brand) : Matcher::extractBrand($query);
+        $clean = Matcher::cleanProductName($query);
+        $stopWords = ['کارتن', 'بسته', 'جعبه', 'کیلو', 'گرم', 'لیتر', 'میلی', 'عددی', 'تایی', 'عدد', 'پت', 'قوطی', 'دبه', 'در', 'با', 'ای', 'های', 'شده', 'بل'];
+        $words = preg_split('/\s+/u', $clean, -1, PREG_SPLIT_NO_EMPTY);
+        $filtered = array_values(array_filter($words, function($w) use ($stopWords, $brand) {
+            if ($brand && mb_stripos($w, $brand) !== false) return false;
+            return mb_strlen($w, 'UTF-8') >= 2 && !in_array($w, $stopWords, true);
+        }));
+
+        $keywords = array_slice($filtered, 0, 4);
+
+        $whereClauses = ["platform = ?"];
+        $types = "s";
+        $params = [$platform];
+
+        // 1. If brand exists, prioritize brand matching
+        if ($brand) {
+            $whereClauses[] = "(brand_name LIKE ? OR title LIKE ?)";
+            $types .= "ss";
+            $bLike = "%{$brand}%";
+            $params[] = $bLike;
+            $params[] = $bLike;
+        }
+
+        if (!empty($keywords)) {
+            $kwClauses = [];
+            foreach ($keywords as $kw) {
+                $kwClauses[] = "title LIKE ?";
+                $types .= "s";
+                $params[] = "%{$kw}%";
+            }
+            $whereClauses[] = "(" . implode(" OR ", $kwClauses) . ")";
+        }
+
+        $whereSql = implode(" AND ", $whereClauses);
+        $limit = max(10, min(100, $limit));
+
+        $sql = "SELECT id, platform, platform_product_id, title, brand_name, category_name,
+                       price, discounted_price, discount_percentage, stock_count, 
+                       image_url, vendor_name, city, updated_at
+                FROM competitor_products
+                WHERE {$whereSql}
+                LIMIT {$limit}";
+
+        $stmt = $this->conn->prepare($sql);
+        $candidates = [];
+        if ($stmt) {
+            $stmt->bind_param($types, ...$params);
+            $stmt->execute();
+            $res = $stmt->get_result();
+            while ($r = $res->fetch_assoc()) {
+                $candidates[] = [
+                    'id'                  => (string) $r['platform_product_id'],
+                    'platform_product_id' => (string) $r['platform_product_id'],
+                    'db_id'               => (int) $r['id'],
+                    'title'               => (string) $r['title'],
+                    'price'               => (float) $r['price'],
+                    'discounted_price'    => (float) $r['discounted_price'],
+                    'discount_percentage' => (int) $r['discount_percentage'],
+                    'image'               => (string) ($r['image_url'] ?? ''),
+                    'image_url'           => (string) ($r['image_url'] ?? ''),
+                    'brand'               => (string) ($r['brand_name'] ?? ''),
+                    'brand_name'          => (string) ($r['brand_name'] ?? ''),
+                    'category'            => (string) ($r['category_name'] ?? ''),
+                    'vendor'              => (string) ($r['vendor_name'] ?? ''),
+                    'vendor_name'         => (string) ($r['vendor_name'] ?? ''),
+                    'platform'            => $r['platform'],
+                    'city'                => (string) ($r['city'] ?? ''),
+                    'stock'               => ($r['stock_count'] !== null) ? (int) $r['stock_count'] : 1,
+                    'source'              => 'database',
+                ];
+            }
+            $stmt->close();
+        }
+
+        // 2. If specific brand query returned fewer than 3 candidates, run generic keyword fallback
+        if (count($candidates) < 3 && !empty($keywords)) {
+            $existingIds = array_column($candidates, 'id');
+            $typesFb = "s";
+            $paramsFb = [$platform];
+            $fbClauses = [];
+            foreach ($keywords as $kw) {
+                $fbClauses[] = "title LIKE ? OR brand_name LIKE ?";
+                $typesFb .= "ss";
+                $paramsFb[] = "%{$kw}%";
+                $paramsFb[] = "%{$kw}%";
+            }
+            $sqlFb = "SELECT id, platform, platform_product_id, title, brand_name, category_name,
+                             price, discounted_price, discount_percentage, stock_count, 
+                             image_url, vendor_name, city, updated_at
+                      FROM competitor_products
+                      WHERE platform = ? AND (" . implode(" OR ", $fbClauses) . ")
+                      LIMIT 40";
+            $stmtFb = $this->conn->prepare($sqlFb);
+            if ($stmtFb) {
+                $stmtFb->bind_param($typesFb, ...$paramsFb);
+                $stmtFb->execute();
+                $resFb = $stmtFb->get_result();
+                while ($rf = $resFb->fetch_assoc()) {
+                    $pid = (string) $rf['platform_product_id'];
+                    if (in_array($pid, $existingIds, true)) continue;
+                    $candidates[] = [
+                        'id'                  => $pid,
+                        'platform_product_id' => $pid,
+                        'db_id'               => (int) $rf['id'],
+                        'title'               => (string) $rf['title'],
+                        'price'               => (float) $rf['price'],
+                        'discounted_price'    => (float) $rf['discounted_price'],
+                        'discount_percentage' => (int) $rf['discount_percentage'],
+                        'image'               => (string) ($rf['image_url'] ?? ''),
+                        'image_url'           => (string) ($rf['image_url'] ?? ''),
+                        'brand'               => (string) ($rf['brand_name'] ?? ''),
+                        'brand_name'          => (string) ($rf['brand_name'] ?? ''),
+                        'category'            => (string) ($rf['category_name'] ?? ''),
+                        'vendor'              => (string) ($rf['vendor_name'] ?? ''),
+                        'vendor_name'         => (string) ($rf['vendor_name'] ?? ''),
+                        'platform'            => $rf['platform'],
+                        'city'                => (string) ($rf['city'] ?? ''),
+                        'stock'               => ($rf['stock_count'] !== null) ? (int) $rf['stock_count'] : 1,
+                        'source'              => 'database',
+                    ];
+                }
+                $stmtFb->close();
+            }
+        }
+
+        return $candidates;
     }
 }

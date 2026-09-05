@@ -27,6 +27,8 @@ require_once __DIR__ . '/../lib/TokenSetRatio.php';
 require_once __DIR__ . '/../lib/Matcher.php';
 require_once __DIR__ . '/../lib/PriceAnalyzer.php';
 require_once __DIR__ . '/../lib/BatchMatcher.php';
+require_once __DIR__ . '/../lib/CompetitorHarvester.php';
+require_once __DIR__ . '/../lib/JalaliDate.php';
 
 // Load .env
 $envFile = dirname(__DIR__) . '/.env';
@@ -126,6 +128,15 @@ try {
             $snappClient = new SnappExpressAPIClient();
             $items = $snappClient->search($term, null, null, 20);
 
+            // Auto-persist search results to competitor catalog & history
+            $conn = $dataStore->getConnection();
+            if ($conn && !empty($items)) {
+                foreach ($items as $it) {
+                    $it['vendor_name'] = 'اسنپ اکسپرس';
+                    CompetitorHarvester::upsertProduct($conn, $it);
+                }
+            }
+
             echo json_encode([
                 'status' => 'success',
                 'query'  => $term,
@@ -154,11 +165,263 @@ try {
             $okalaClient = new OkalaAPIClient();
             $items = $okalaClient->search($term, 20);
 
+            // Auto-persist search results to competitor catalog & history
+            $conn = $dataStore->getConnection();
+            if ($conn && !empty($items)) {
+                foreach ($items as $it) {
+                    $it['vendor_name'] = 'اکالا';
+                    CompetitorHarvester::upsertProduct($conn, $it);
+                }
+            }
+
             echo json_encode([
                 'status' => 'success',
                 'query'  => $term,
                 'count'  => count($items),
                 'data'   => $items,
+            ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+            break;
+
+        // ==========================================
+        // Route: competitor-products (Stored Snapp/Okala Catalog with Pagination)
+        // ==========================================
+        case 'competitor-products':
+            $platform       = strtolower(trim((string) ($_GET['platform'] ?? $requestData['platform'] ?? 'snapp')));
+            $platform       = ($platform === 'okala') ? 'okala' : 'snapp';
+            $search         = trim((string) ($_GET['search'] ?? $requestData['search'] ?? ''));
+            $category       = trim((string) ($_GET['category'] ?? $requestData['category'] ?? ''));
+            $brand          = trim((string) ($_GET['brand'] ?? $requestData['brand'] ?? ''));
+            $supplier       = trim((string) ($_GET['supplier'] ?? $_GET['vendor'] ?? $requestData['supplier'] ?? $requestData['vendor'] ?? ''));
+            $discountFilter = trim((string) ($_GET['discount_filter'] ?? $requestData['discount_filter'] ?? 'all'));
+            $page           = max(1, (int) ($_GET['page'] ?? $requestData['page'] ?? 1));
+            $limit          = isset($_GET['limit']) || isset($requestData['limit']) ? (int) ($_GET['limit'] ?? $requestData['limit']) : 50;
+            $sortBy         = trim((string) ($_GET['sort_by'] ?? $requestData['sort_by'] ?? 'updated_at'));
+            $sortDir        = trim((string) ($_GET['sort_dir'] ?? $requestData['sort_dir'] ?? 'desc'));
+
+            $paginated = $dataStore->getCompetitorProductsPaginated(
+                $platform,
+                $search,
+                $category,
+                $brand,
+                $discountFilter,
+                $page,
+                $limit,
+                $sortBy,
+                $sortDir,
+                $supplier
+            );
+
+            $stats = $dataStore->getCompetitorCatalogStats($platform);
+            $filterOptions = $dataStore->getCompetitorFilterOptions($platform);
+
+            echo json_encode([
+                'status'      => 'success',
+                'platform'    => $platform,
+                'stats'       => $stats,
+                'categories'  => $filterOptions['categories'] ?? [],
+                'brands'      => $filterOptions['brands'] ?? [],
+                'suppliers'   => $filterOptions['suppliers'] ?? [],
+                'vendors'     => $filterOptions['vendors'] ?? [],
+                'total'       => $paginated['total'],
+                'page'        => $paginated['page'],
+                'limit'       => $paginated['limit'],
+                'total_pages' => $paginated['total_pages'],
+                'count'       => count($paginated['data']),
+                'data'        => $paginated['data'],
+                'products'    => $paginated['data'],
+                'pagination'  => [
+                    'total_records' => $paginated['total'],
+                    'page'          => $paginated['page'],
+                    'limit'         => $paginated['limit'],
+                    'total_pages'   => $paginated['total_pages'],
+                ],
+            ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+            break;
+
+        // ==========================================
+        // Route: competitor-price-history (Price Fluctuation History & Stats)
+        // ==========================================
+        case 'competitor-price-history':
+            $platform  = strtolower(trim((string) ($_GET['platform'] ?? $requestData['platform'] ?? 'snapp')));
+            $platform  = ($platform === 'okala') ? 'okala' : 'snapp';
+            $productId = trim((string) ($_GET['product_id'] ?? $requestData['product_id'] ?? ''));
+
+            if ($productId === '') {
+                echo json_encode([
+                    'status'  => 'error',
+                    'message' => 'product_id parameter is required',
+                ], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+
+            $historyData = $dataStore->getCompetitorDetailedPriceHistory($platform, $productId, 60);
+
+            echo json_encode([
+                'status'   => 'success',
+                'platform' => $platform,
+                'product'  => $historyData['product'],
+                'stats'    => $historyData['stats'],
+                'history'  => $historyData['history'],
+            ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+            break;
+
+        // ==========================================
+        // Route: sync-competitor-catalog (Batch Harvesting of Snapp/Okala)
+        // ==========================================
+        case 'sync-competitor-catalog':
+            $platform = strtolower(trim((string) ($requestData['platform'] ?? $_GET['platform'] ?? 'all')));
+            $conn = $dataStore->getConnection();
+
+            if (!$conn) {
+                echo json_encode(['status' => 'error', 'message' => 'Database connection failed'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+
+            $results = [
+                'snapp' => ['total_fetched' => 0, 'inserted' => 0, 'updated' => 0, 'price_changes' => 0],
+                'okala' => ['total_fetched' => 0, 'inserted' => 0, 'updated' => 0, 'price_changes' => 0],
+            ];
+
+            if ($platform === 'okala' || $platform === 'all') {
+                $results['okala'] = CompetitorHarvester::harvestOkalaCatalog($conn, '1983', 500);
+            }
+
+            if ($platform === 'snapp' || $platform === 'all') {
+                $results['snapp'] = CompetitorHarvester::harvestSnappCatalog($conn);
+            }
+
+            $snappStats = $dataStore->getCompetitorCatalogStats('snapp');
+            $okalaStats = $dataStore->getCompetitorCatalogStats('okala');
+
+            echo json_encode([
+                'status'  => 'success',
+                'message' => 'همگام‌سازی کاتالوگ با موفقیت انجام شد',
+                'results' => $results,
+                'stats'   => [
+                    'snapp' => $snappStats,
+                    'okala' => $okalaStats,
+                ],
+            ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+            break;
+
+        // ==========================================
+        // Route: refresh-competitor-item (Live Re-check of a Single Competitor Product)
+        // ==========================================
+        case 'refresh-competitor-item':
+            $platform  = strtolower(trim((string) ($requestData['platform'] ?? $_GET['platform'] ?? 'snapp')));
+            $platform  = ($platform === 'okala') ? 'okala' : 'snapp';
+            $productId = trim((string) ($requestData['product_id'] ?? $_GET['product_id'] ?? ''));
+            $title     = trim((string) ($requestData['title'] ?? $_GET['title'] ?? ''));
+
+            if ($productId === '') {
+                echo json_encode(['status' => 'error', 'message' => 'product_id is required'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+
+            $query = ($title !== '') ? Matcher::cleanProductName($title) : $productId;
+            $conn = $dataStore->getConnection();
+            $updatedItem = null;
+
+            if ($platform === 'snapp') {
+                $snappClient = new SnappExpressAPIClient();
+                $items = $snappClient->search($query, null, null, 10);
+                foreach ($items as $it) {
+                    if ((string)($it['id'] ?? '') === $productId || mb_stripos((string)$it['title'], $query) !== false) {
+                        $it['vendor_name'] = 'اسنپ اکسپرس';
+                        if ($conn) CompetitorHarvester::upsertProduct($conn, $it);
+                        $updatedItem = $it;
+                        break;
+                    }
+                }
+            } else {
+                $okalaClient = new OkalaAPIClient();
+                $items = $okalaClient->search($query, 10);
+                foreach ($items as $it) {
+                    if ((string)($it['id'] ?? '') === $productId || mb_stripos((string)$it['title'], $query) !== false) {
+                        $it['vendor_name'] = 'اکالا';
+                        if ($conn) CompetitorHarvester::upsertProduct($conn, $it);
+                        $updatedItem = $it;
+                        break;
+                    }
+                }
+            }
+
+            $historyData = $dataStore->getCompetitorDetailedPriceHistory($platform, $productId, 60);
+
+            echo json_encode([
+                'status'       => 'success',
+                'message'      => $updatedItem ? 'قیمت کالا با موفقیت بروزرسانی شد' : 'کالا در استعلام مجدد یافت نشد، آخرین وضعیت حفظ شد',
+                'updated_item' => $updatedItem,
+                'history_data' => $historyData,
+            ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+            break;
+
+        // ==========================================
+        // Route: competitor-catalog-stats (Dashboard Counts)
+        // ==========================================
+        case 'competitor-catalog-stats':
+            $snappStats = $dataStore->getCompetitorCatalogStats('snapp');
+            $okalaStats = $dataStore->getCompetitorCatalogStats('okala');
+
+            echo json_encode([
+                'status' => 'success',
+                'snapp'  => $snappStats,
+                'okala'  => $okalaStats,
+            ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+            break;
+
+        // ==========================================
+        // Route: trigger-cron-sync (Manual / Web Trigger for Cron Synchronization)
+        // ==========================================
+        case 'trigger-cron-sync':
+            $target = strtolower(trim((string) ($requestData['target'] ?? $_GET['target'] ?? 'all')));
+            $conn = $dataStore->getConnection();
+
+            if (!$conn) {
+                echo json_encode(['status' => 'error', 'message' => 'اتصال دیتابیس برقرار نشد'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+
+            $syncRes = CompetitorHarvester::runAutomatedSync($conn, $target);
+
+            echo json_encode([
+                'status'  => $syncRes['status'],
+                'message' => ($syncRes['status'] === 'success') ? 'همگام‌سازی چندشهری با موفقیت به پایان رسید' : 'خطا در همگام‌سازی',
+                'data'    => $syncRes,
+            ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+            break;
+
+        // ==========================================
+        // Route: competitor-sync-status (Get Last Cron Execution Logs)
+        // ==========================================
+        case 'competitor-sync-status':
+            $conn = $dataStore->getConnection();
+            $recentLogs = [];
+            $lastRun = null;
+
+            if ($conn) {
+                $q = $conn->query("SELECT id, started_at, completed_at, target, status, cities_processed, total_fetched, new_inserted, items_updated, price_changes_logged, duration_seconds, details FROM competitor_sync_logs ORDER BY id DESC LIMIT 5");
+                if ($q) {
+                    while ($row = $q->fetch_assoc()) {
+                        if ($row['details']) {
+                            $row['details'] = json_decode($row['details'], true);
+                        }
+                        $row['started_at_jalali'] = JalaliDate::format($row['started_at'] ?? null, 'Y/m/d H:i');
+                        $row['completed_at_jalali'] = JalaliDate::format($row['completed_at'] ?? null, 'Y/m/d H:i');
+                        $row['relative_time'] = JalaliDate::toRelative($row['completed_at'] ?: ($row['started_at'] ?? null));
+                        $recentLogs[] = $row;
+                    }
+                }
+                if (!empty($recentLogs)) {
+                    $lastRun = $recentLogs[0];
+                }
+            }
+
+            echo json_encode([
+                'status'      => 'success',
+                'last_run'    => $lastRun,
+                'recent_logs' => $recentLogs,
+                'supported_cities' => array_keys(SnappExpressAPIClient::CITIES),
             ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
             break;
 
@@ -250,35 +513,91 @@ try {
                 break;
             }
 
-            // Generate clean query with Persian character normalization and packaging noise stripping
-            $searchTerm = Matcher::generateSearchQuery($targetProduct['product_name'], $targetProduct['brand_name'] ?? null);
-            $snappClient = new SnappExpressAPIClient();
-            $okalaClient = new OkalaAPIClient();
+            $forceLive = !empty($_POST['force_live']) || !empty($_GET['force_live']) || !empty($requestData['force_live']);
+            $startMatchTime = microtime(true);
 
-            // Fetch live candidates from Snapp
             $snappCandidates = [];
-            try {
-                $rawSnapp = $snappClient->search($searchTerm, null, null, 15);
-                $snappCandidates = Matcher::evaluateCandidates($targetProduct, $rawSnapp);
-            } catch (Throwable $e) {
-                error_log("Matcher Snapp Error: " . $e->getMessage());
-            }
-
-            // Fetch live candidates from Okala
+            $snappSource = 'database';
             $okalaCandidates = [];
-            try {
-                $rawOkala = $okalaClient->search($searchTerm, 15);
-                $okalaCandidates = Matcher::evaluateCandidates($targetProduct, $rawOkala);
-            } catch (Throwable $e) {
-                error_log("Matcher Okala Error: " . $e->getMessage());
+            $okalaSource = 'database';
+
+            if (!$forceLive) {
+                // Search local database first (Database-First)
+                $dbSnapp = $dataStore->searchCompetitorCandidates('snapp', $targetProduct['product_name'], $targetProduct['brand_name'] ?? null, 40);
+                if (!empty($dbSnapp)) {
+                    $snappCandidates = Matcher::evaluateCandidates($targetProduct, $dbSnapp);
+                }
+
+                $dbOkala = $dataStore->searchCompetitorCandidates('okala', $targetProduct['product_name'], $targetProduct['brand_name'] ?? null, 40);
+                if (!empty($dbOkala)) {
+                    $okalaCandidates = Matcher::evaluateCandidates($targetProduct, $dbOkala);
+                }
             }
 
             $bestSnapp = !empty($snappCandidates) ? $snappCandidates[0] : null;
             $bestOkala = !empty($okalaCandidates) ? $okalaCandidates[0] : null;
 
+            // If no match in DB or force_live requested, fallback to live external API
+            $needLiveSnapp = $forceLive || empty($snappCandidates) || ($bestSnapp && ($bestSnapp['match_score'] ?? 0) < 45.0);
+            $needLiveOkala = $forceLive || empty($okalaCandidates) || ($bestOkala && ($bestOkala['match_score'] ?? 0) < 45.0);
+
+            if ($needLiveSnapp || $needLiveOkala) {
+                require_once __DIR__ . '/../lib/CompetitorHarvester.php';
+                $searchTerm = Matcher::generateSearchQuery($targetProduct['product_name'], $targetProduct['brand_name'] ?? null);
+
+                if ($needLiveSnapp) {
+                    try {
+                        $snappClient = new SnappExpressAPIClient();
+                        $rawSnapp = $snappClient->search($searchTerm, null, null, 15);
+                        if (!empty($rawSnapp)) {
+                            $liveSnappCandidates = Matcher::evaluateCandidates($targetProduct, $rawSnapp);
+                            if (!empty($liveSnappCandidates)) {
+                                $snappCandidates = $liveSnappCandidates;
+                                $snappSource = 'live_api';
+                                // Upsert newly discovered candidates into competitor_products
+                                foreach ($rawSnapp as $item) {
+                                    CompetitorHarvester::upsertProduct($conn, $item);
+                                }
+                            }
+                        }
+                    } catch (Throwable $e) {
+                        error_log("Matcher Live Snapp Error: " . $e->getMessage());
+                    }
+                }
+
+                if ($needLiveOkala) {
+                    try {
+                        $okalaClient = new OkalaAPIClient();
+                        $rawOkala = $okalaClient->search($searchTerm, 15);
+                        if (!empty($rawOkala)) {
+                            $liveOkalaCandidates = Matcher::evaluateCandidates($targetProduct, $rawOkala);
+                            if (!empty($liveOkalaCandidates)) {
+                                $okalaCandidates = $liveOkalaCandidates;
+                                $okalaSource = 'live_api';
+                                // Upsert newly discovered candidates into competitor_products
+                                foreach ($rawOkala as $item) {
+                                    CompetitorHarvester::upsertProduct($conn, $item);
+                                }
+                            }
+                        }
+                    } catch (Throwable $e) {
+                        error_log("Matcher Live Okala Error: " . $e->getMessage());
+                    }
+                }
+            }
+
+            $bestSnapp = !empty($snappCandidates) ? $snappCandidates[0] : null;
+            $bestOkala = !empty($okalaCandidates) ? $okalaCandidates[0] : null;
+            $durationMs = round((microtime(true) - $startMatchTime) * 1000, 1);
+
             echo json_encode([
                 'status'           => 'success',
                 'internal_product' => $targetProduct,
+                'sources'          => [
+                    'snapp' => $snappSource,
+                    'okala' => $okalaSource,
+                ],
+                'duration_ms'      => $durationMs,
                 'best_matches'     => [
                     'snapp' => $bestSnapp,
                     'okala' => $bestOkala,
@@ -790,7 +1109,7 @@ try {
                 $evaluated[] = PriceAnalyzer::evaluateItem($p);
             }
             $summary = PriceAnalyzer::generateSummary($evaluated);
-            $filename = 'گزارش_تحلیل_قیمت_و_سود_' . date('Y-m-d_H-i') . '.xls';
+            $filename = 'گزارش_تحلیل_قیمت_و_سود_' . JalaliDate::format(date('Y-m-d_H-i'), 'Y-m-d_H-i', false) . '.xls';
 
             header('Content-Type: application/vnd.ms-excel; charset=utf-8');
             header('Content-Disposition: attachment; filename="' . $filename . '"');
@@ -833,7 +1152,7 @@ try {
             echo '<th colspan="18" class="header-title">📊 سامانه هوشمند رصد، تحلیل سود و مقایسه قیمت کالاها (اتاق قیمت)</th>';
             echo '</tr>';
             echo '<tr>';
-            echo '<td colspan="18" class="header-sub">استراتژی قیمت‌گذاری: همیشه ارزان‌ترین رقیب (۲٪ تا ۶٪ ارزان‌تر از کمترین رقیب) با پایش زیان اجباری | تاریخ گزارش: ' . date('Y/m/d H:i') . '</td>';
+            echo '<td colspan="18" class="header-sub">استراتژی قیمت‌گذاری: همیشه ارزان‌ترین رقیب (۲٪ تا ۶٪ ارزان‌تر از کمترین رقیب) با پایش زیان اجباری | تاریخ گزارش: ' . JalaliDate::format(date('Y-m-d H:i:s'), 'j F Y، ساعت H:i') . '</td>';
             echo '</tr>';
 
             // Spacer

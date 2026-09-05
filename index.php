@@ -71,13 +71,13 @@
                             <div class="card-icon card-logo-icon">
                                 <img src="assests/website-snap.png" alt="Snapp Express Logo" class="card-logo-img">
                             </div>
-                            <span class="card-badge badge-snapp">اسنپ اکسپرس</span>
+                            <span class="card-badge badge-snapp" id="homeSnappCount">اسنپ اکسپرس</span>
                         </div>
                         <h3 class="card-title">قیمت‌های اسنپ</h3>
-                        <p class="card-desc">استعلام زنده، جستجوی کالاها و رصد تخفیف‌ها و موجودی در شعب اسنپ مارکت و اسنپ اکسپرس.</p>
+                        <p class="card-desc">کاتالوگ کامل ذخیره شده، استعلام زنده، رصد تخفیف‌ها و تاریخچه نوسانات قیمت در اسنپ اکسپرس.</p>
                     </div>
                     <div class="card-arrow-row">
-                        <span>مشاهده قیمت‌های اسنپ</span>
+                        <span>مشاهده کاتالوگ اسنپ</span>
                         <span>←</span>
                     </div>
                 </div>
@@ -89,13 +89,13 @@
                             <div class="card-icon card-logo-icon">
                                 <img src="assests/store-okala.png" alt="Okala Logo" class="card-logo-img">
                             </div>
-                            <span class="card-badge badge-okala">اکالا / افق کوروش</span>
+                            <span class="card-badge badge-okala" id="homeOkalaCount">اکالا / افق کوروش</span>
                         </div>
                         <h3 class="card-title">قیمت‌های اکالا</h3>
-                        <p class="card-desc">استعلام مستقیم قیمت‌ها، درصدهای تخفیف و کالاهای شعب هایپرفامیلی و افق کوروش در اکالا.</p>
+                        <p class="card-desc">کاتالوگ جامع ذخیره شده، استعلام زنده، درصدهای تخفیف و سوابق قیمت در فروشگاه‌های اکالا.</p>
                     </div>
                     <div class="card-arrow-row">
-                        <span>مشاهده قیمت‌های اکالا</span>
+                        <span>مشاهده کاتالوگ اکالا</span>
                         <span>←</span>
                     </div>
                 </div>
@@ -232,7 +232,7 @@
         </section>
 
         <!-- ==========================================
-             3. SNAPP EXPRESS DEDICATED SEARCH & PRICES
+             3. SNAPP EXPRESS CATALOG & PRICE HISTORY VIEW
              ========================================== -->
         <section class="page-view" id="page-snapp">
             <div class="page-nav-bar">
@@ -241,24 +241,99 @@
                         <span>→</span> بازگشت به صفحه اصلی
                     </button>
                     <div>
-                        <h2 class="page-title"><img src="assests/website-snap.png" alt="Snapp Express" class="header-inline-logo"> قیمت‌های اسنپ اکسپرس</h2>
-                        <p class="page-subtitle">جستجو و استعلام مستقیم قیمت‌ها و موجودی کالاها از اسنپ مارکت / اکسپرس</p>
+                        <h2 class="page-title"><img src="assests/website-snap.png" alt="Snapp Express" class="header-inline-logo"> کاتالوگ و قیمت‌های اسنپ اکسپرس</h2>
+                        <p class="page-subtitle">مشاهده کاتالوگ ذخیره شده، قیمت‌های زنده و رهگیری سوابق نوسانات قیمت در اسنپ</p>
                     </div>
                 </div>
-                <span class="card-badge badge-snapp" id="snappResultsCountBadge">آماده جستجو</span>
+                <div class="header-actions">
+                    <button class="btn btn-secondary" id="syncSnappCatalogBtn" title="همگام‌سازی دسته‌ای کاتالوگ اسنپ با پایگاه داده">
+                        <img src="assests/update.png" alt="همگام‌سازی" class="btn-icon-img"> همگام‌سازی با اسنپ
+                    </button>
+                    <button class="btn btn-secondary" id="snappToggleLiveSearchBtn" title="جستجوی زنده در اسنپ مارکت">
+                        <span>🔎</span> استعلام زنده جدید
+                    </button>
+                    <span class="card-badge badge-snapp" id="snappCatalogTotalBadge">۰ کالا</span>
+                </div>
             </div>
 
-            <div class="dedicated-search-panel snapp-theme">
+            <!-- Cron & Multi-City Sync Banner -->
+            <div class="cron-status-banner">
+                <div class="cron-banner-left">
+                    <span class="cron-pulse-dot"></span>
+                    <span class="cron-banner-title">زمان‌بندی خودکار فعال است (روزانه ۱۰:۰۰ صبح)</span>
+                    <span class="cron-cities-tag">🏙️ پوشش شهرهای: تهران، مشهد، اصفهان، شیراز، تبریز</span>
+                </div>
+                <div class="cron-banner-right">
+                    <span class="cron-last-run" id="snappCronLastRun">آخرین اجرا: در حال دریافت...</span>
+                    <button class="btn btn-secondary btn-sm btn-run-sync" id="btnTriggerMultiCitySync" title="اجرای دستی استعلام چندشهری">
+                        <img src="assests/update.png" alt="همگام‌سازی" class="btn-icon-img"> همگام‌سازی چندشهری
+                    </button>
+                </div>
+            </div>
+
+            <!-- Top KPIs for Snapp -->
+            <div class="comp-kpis-grid snapp-kpi-row">
+                <div class="comp-kpi-card kpi-total">
+                    <div class="comp-kpi-top">
+                        <span>کل کالاهای ذخیره شده اسنپ</span>
+                        <img src="assests/website-snap.png" alt="Snapp">
+                    </div>
+                    <div class="comp-kpi-val" id="snappKpiTotal">۰</div>
+                    <div class="comp-kpi-sub">محصولات موجود در دیتابیس</div>
+                </div>
+
+                <div class="comp-kpi-card kpi-snapp">
+                    <div class="comp-kpi-top">
+                        <span>اقلام دارای تخفیف</span>
+                        <span>🏷️</span>
+                    </div>
+                    <div class="comp-kpi-val" style="color: var(--c-coral);" id="snappKpiDiscounted">۰</div>
+                    <div class="comp-kpi-sub">تخفیف‌دار در اسنپ</div>
+                </div>
+
+                <div class="comp-kpi-card kpi-cheaper">
+                    <div class="comp-kpi-top">
+                        <span>میانگین درصد تخفیف</span>
+                        <span>📊</span>
+                    </div>
+                    <div class="comp-kpi-val" style="color: var(--c-lime);" id="snappKpiAvgDiscount">۰٪</div>
+                    <div class="comp-kpi-sub">روی اقلام تخفیف‌دار</div>
+                </div>
+
+                <div class="comp-kpi-card kpi-okala">
+                    <div class="comp-kpi-top">
+                        <span>اقلام در دسترس و موجود</span>
+                        <span>📦</span>
+                    </div>
+                    <div class="comp-kpi-val" style="color: #38BDF8;" id="snappKpiInStock">۰</div>
+                    <div class="comp-kpi-sub">موجودی انبار اسنپ</div>
+                </div>
+
+                <div class="comp-kpi-card kpi-expensive">
+                    <div class="comp-kpi-top">
+                        <span>آخرین استعلام</span>
+                        <span>🕒</span>
+                    </div>
+                    <div class="comp-kpi-val" style="font-size: 1.05rem; direction: rtl; font-feature-settings: 'tnum';" id="snappKpiLastSync">—</div>
+                    <div class="comp-kpi-sub">تاریخ و ساعت آخرین استعلام</div>
+                </div>
+            </div>
+
+            <!-- Collapsible Live Search Form (For on-demand new search) -->
+            <div class="dedicated-search-panel snapp-theme" id="snappLiveSearchPanel" style="display: none; margin-bottom: 1.5rem;">
+                <div class="search-panel-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
+                    <h4 style="font-size: 1.05rem; font-weight: 700; color: #fff;">🔎 استعلام زنده و فوری کالا در اسنپ مارکت / اکسپرس</h4>
+                    <span style="font-size: 0.85rem; color: var(--color-text-muted);">هر کالایی که جستجو شود، خودکار در دیتابیس ذخیره و تاریخچه قیمت آن ثبت می‌گردد.</span>
+                </div>
                 <div class="search-input-wrapper">
                     <div class="search-input-container">
                         <span class="search-input-icon">🔎</span>
                         <input type="text" id="snappSearchInput" class="main-search-input" placeholder="نام کالای مورد نظر در اسنپ اکسپرس را بنویسید (مثلاً: روغن بهار، شیر کاله...)" autocomplete="off">
                     </div>
                     <button id="snappSearchBtn" class="btn btn-primary">
-                        <span>جستجو در اسنپ</span>
+                        <span>استعلام زنده در اسنپ</span>
                     </button>
                 </div>
-
                 <div class="quick-chips" id="snappQuickChips">
                     <span>پیشنهادات سریع:</span>
                     <button class="chip" data-query="روغن مایع سرخ کردنی بهار">روغن سرخ کردنی بهار</button>
@@ -267,18 +342,105 @@
                     <button class="chip" data-query="مایع ظرفشویی پریل">مایع پریل</button>
                     <button class="chip" data-query="تن ماهی شیلتون">تن ماهی شیلتون</button>
                 </div>
+                <div class="single-platform-grid" id="snappGrid" style="margin-top: 1rem;"></div>
             </div>
 
-            <div class="single-platform-grid" id="snappGrid">
-                <div class="state-empty" style="grid-column: 1 / -1;">
-                    <span class="icon"><img src="assests/website-snap.png" alt="Snapp" style="width: 48px; height: 48px; object-fit: contain;"></span>
-                    <p>نام کالا را در کادر بالا وارد کنید تا نتایج زنده اسنپ اکسپرس نمایش داده شود.</p>
+            <!-- Catalog Table Panel -->
+            <div class="catalog-table-panel snapp-catalog-panel">
+                <div class="table-filter-bar comp-filter-toolbar">
+                    <input type="text" id="snappCatalogSearchInput" class="table-search-input" placeholder="🔍 فیلتر سریع کاتالوگ اسنپ (نام کالا، کد، برند)...">
+                    
+                    <select id="snappBrandFilter" class="comp-filter-select">
+                        <option value="">همه برندها</option>
+                    </select>
+
+                    <select id="snappSupplierFilter" class="comp-filter-select">
+                        <option value="">همه تامین‌کنندگان</option>
+                    </select>
+
+                    <select id="snappDiscountFilter" class="comp-filter-select">
+                        <option value="all">همه اقلام</option>
+                        <option value="discounted">فقط تخفیف‌دار</option>
+                        <option value="high_discount">تخفیف بالای ۲۰٪</option>
+                        <option value="in_stock">فقط اقلام موجود</option>
+                    </select>
+
+                    <select id="snappSortSelect" class="comp-filter-select">
+                        <option value="updated_at:desc">جدیدترین استعلام</option>
+                        <option value="discounted_price:asc">ارزان‌ترین قیمت</option>
+                        <option value="discounted_price:desc">گران‌ترین قیمت</option>
+                        <option value="discount_percentage:desc">بیشترین تخفیف</option>
+                        <option value="title:asc">نام کالا (الفبا)</option>
+                    </select>
+
+                    <button class="btn btn-secondary btn-toolbar-refresh" id="refreshSnappCatalogBtn" title="بازخوانی اطلاعات کاتالوگ">
+                        <img src="assests/update.png" alt="بازخوانی" class="btn-icon-img"> بازخوانی
+                    </button>
+
+                    <div class="view-switch-group">
+                        <button class="btn-view-mode active" id="snappViewTableBtn" title="نمایش جدولی">☰ جدول</button>
+                        <button class="btn-view-mode" id="snappViewGridBtn" title="نمایش کارتی">☷ کارت</button>
+                    </div>
+                </div>
+
+                <!-- Table View -->
+                <div class="table-responsive" id="snappTableWrapper">
+                    <table class="custom-table" id="snappCatalogTable">
+                        <thead>
+                            <tr>
+                                <th style="width: 55px; min-width: 55px;">تصویر</th>
+                                <th style="width: 110px; min-width: 110px;">کد کالا در اسنپ</th>
+                                <th style="min-width: 280px; max-width: 380px;">نام و عنوان کالا در اسنپ</th>
+                                <th style="width: 110px; min-width: 110px;">برند</th>
+                                <th style="width: 125px; min-width: 125px;">قیمت پایه اسنپ</th>
+                                <th style="width: 135px; min-width: 135px;">قیمت نهایی با تخفیف</th>
+                                <th style="width: 90px; min-width: 90px;">درصد تخفیف</th>
+                                <th style="width: 100px; min-width: 100px;">وضعیت موجودی</th>
+                                <th style="width: 130px; min-width: 130px;">آخرین استعلام</th>
+                                <th style="width: 165px; min-width: 165px;">عملیات و تاریخچه</th>
+                            </tr>
+                        </thead>
+                        <tbody id="snappCatalogTableBody">
+                            <tr>
+                                <td colspan="10" style="text-align: center; color: var(--color-text-muted); padding: 2.5rem;">
+                                    در حال بارگذاری کاتالوگ اسنپ اکسپرس...
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Card Grid View (Alternative View) -->
+                <div class="single-platform-grid" id="snappCatalogGrid" style="display: none; padding: 1rem 0;"></div>
+
+                <!-- Pagination Bar -->
+                <div class="table-pagination-bar" id="snappPaginationBar">
+                    <div class="pagination-info">
+                        <span id="snappPaginationInfo">نمایش ۱ تا ۵۰ از ۰ کالا</span>
+                    </div>
+                    <div class="pagination-controls">
+                        <button class="btn-page-nav" id="snappPrevPageBtn" disabled>
+                            <span>→</span> صفحه قبل
+                        </button>
+                        <div class="pagination-numbers" id="snappPageNumbers"></div>
+                        <button class="btn-page-nav" id="snappNextPageBtn" disabled>
+                            صفحه بعد <span>←</span>
+                        </button>
+                    </div>
+                    <div class="pagination-per-page">
+                        <span>تعداد در صفحه:</span>
+                        <select id="snappPerPageSelect" class="pagination-select">
+                            <option value="50" selected>۵۰</option>
+                            <option value="100">۱۰۰</option>
+                            <option value="200">۲۰۰</option>
+                        </select>
+                    </div>
                 </div>
             </div>
         </section>
 
         <!-- ==========================================
-             4. OKALA DEDICATED SEARCH & PRICES
+             4. OKALA CATALOG & PRICE HISTORY VIEW
              ========================================== -->
         <section class="page-view" id="page-okala">
             <div class="page-nav-bar">
@@ -287,24 +449,99 @@
                         <span>→</span> بازگشت به صفحه اصلی
                     </button>
                     <div>
-                        <h2 class="page-title"><img src="assests/store-okala.png" alt="Okala" class="header-inline-logo"> قیمت‌های اکالا (افق کوروش)</h2>
-                        <p class="page-subtitle">جستجو و استعلام مستقیم قیمت‌ها و تخفیف‌های کالاها در فروشگاه‌های اکالا</p>
+                        <h2 class="page-title"><img src="assests/store-okala.png" alt="Okala" class="header-inline-logo"> کاتالوگ و قیمت‌های اکالا (افق کوروش)</h2>
+                        <p class="page-subtitle">مشاهده کاتالوگ ذخیره شده، قیمت‌های زنده و رهگیری سوابق نوسانات قیمت در اکالا</p>
                     </div>
                 </div>
-                <span class="card-badge badge-okala" id="okalaResultsCountBadge">آماده جستجو</span>
+                <div class="header-actions">
+                    <button class="btn btn-secondary" id="syncOkalaCatalogBtn" title="همگام‌سازی دسته‌ای کاتالوگ اکالا با پایگاه داده">
+                        <img src="assests/update.png" alt="همگام‌سازی" class="btn-icon-img"> همگام‌سازی با اکالا
+                    </button>
+                    <button class="btn btn-secondary" id="okalaToggleLiveSearchBtn" title="جستجوی زنده در اکالا">
+                        <span>🔎</span> استعلام زنده جدید
+                    </button>
+                    <span class="card-badge badge-okala" id="okalaCatalogTotalBadge">۰ کالا</span>
+                </div>
             </div>
 
-            <div class="dedicated-search-panel okala-theme">
+            <!-- Cron & Multi-Store Sync Banner -->
+            <div class="cron-status-banner">
+                <div class="cron-banner-left">
+                    <span class="cron-pulse-dot"></span>
+                    <span class="cron-banner-title">زمان‌بندی خودکار فعال است (روزانه ۱۰:۰۰ صبح)</span>
+                    <span class="cron-cities-tag">🏬 پوشش شعب: هایپرفامیلی، افق کوروش مشهد و تهران</span>
+                </div>
+                <div class="cron-banner-right">
+                    <span class="cron-last-run" id="okalaCronLastRun">آخرین اجرا: در حال دریافت...</span>
+                    <button class="btn btn-secondary btn-sm btn-run-sync" id="btnTriggerOkalaSync" title="اجرای دستی همگام‌سازی شعب">
+                        <img src="assests/update.png" alt="همگام‌سازی" class="btn-icon-img"> همگام‌سازی شعب
+                    </button>
+                </div>
+            </div>
+
+            <!-- Top KPIs for Okala -->
+            <div class="comp-kpis-grid okala-kpi-row">
+                <div class="comp-kpi-card kpi-total">
+                    <div class="comp-kpi-top">
+                        <span>کل کالاهای ذخیره شده اکالا</span>
+                        <img src="assests/store-okala.png" alt="Okala">
+                    </div>
+                    <div class="comp-kpi-val" id="okalaKpiTotal">۰</div>
+                    <div class="comp-kpi-sub">محصولات موجود در دیتابیس</div>
+                </div>
+
+                <div class="comp-kpi-card kpi-okala">
+                    <div class="comp-kpi-top">
+                        <span>اقلام دارای تخفیف</span>
+                        <span>🏷️</span>
+                    </div>
+                    <div class="comp-kpi-val" style="color: var(--color-okala);" id="okalaKpiDiscounted">۰</div>
+                    <div class="comp-kpi-sub">تخفیف‌دار در اکالا</div>
+                </div>
+
+                <div class="comp-kpi-card kpi-cheaper">
+                    <div class="comp-kpi-top">
+                        <span>میانگین درصد تخفیف</span>
+                        <span>📊</span>
+                    </div>
+                    <div class="comp-kpi-val" style="color: var(--c-lime);" id="okalaKpiAvgDiscount">۰٪</div>
+                    <div class="comp-kpi-sub">روی اقلام تخفیف‌دار</div>
+                </div>
+
+                <div class="comp-kpi-card kpi-snapp">
+                    <div class="comp-kpi-top">
+                        <span>اقلام در دسترس و موجود</span>
+                        <span>📦</span>
+                    </div>
+                    <div class="comp-kpi-val" style="color: #38BDF8;" id="okalaKpiInStock">۰</div>
+                    <div class="comp-kpi-sub">موجودی انبار اکالا</div>
+                </div>
+
+                <div class="comp-kpi-card kpi-expensive">
+                    <div class="comp-kpi-top">
+                        <span>آخرین استعلام</span>
+                        <span>🕒</span>
+                    </div>
+                    <div class="comp-kpi-val" style="font-size: 1.05rem; direction: rtl; font-feature-settings: 'tnum';" id="okalaKpiLastSync">—</div>
+                    <div class="comp-kpi-sub">تاریخ و ساعت آخرین استعلام</div>
+                </div>
+            </div>
+
+            <!-- Collapsible Live Search Form (For on-demand new search) -->
+            <div class="dedicated-search-panel okala-theme" id="okalaLiveSearchPanel" style="display: none; margin-bottom: 1.5rem;">
+                <div class="search-panel-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
+                    <h4 style="font-size: 1.05rem; font-weight: 700; color: #fff;">🔎 استعلام زنده و فوری کالا در فروشگاه‌های اکالا</h4>
+                    <span style="font-size: 0.85rem; color: var(--color-text-muted);">هر کالایی که جستجو شود، خودکار در دیتابیس ذخیره و تاریخچه قیمت آن ثبت می‌گردد.</span>
+                </div>
                 <div class="search-input-wrapper">
                     <div class="search-input-container">
                         <span class="search-input-icon">🔎</span>
                         <input type="text" id="okalaSearchInput" class="main-search-input" placeholder="نام کالای مورد نظر در اکالا را بنویسید (مثلاً: ماست سون، پنیر پگاه...)" autocomplete="off">
                     </div>
                     <button id="okalaSearchBtn" class="btn btn-primary" style="background: var(--color-okala);">
-                        <span>جستجو در اکالا</span>
+                        <span>استعلام زنده در اکالا</span>
                     </button>
                 </div>
-
                 <div class="quick-chips" id="okalaQuickChips">
                     <span>پیشنهادات سریع:</span>
                     <button class="chip" data-query="روغن سرخ کردنی">روغن سرخ کردنی</button>
@@ -313,12 +550,99 @@
                     <button class="chip" data-query="رب گوجه فرنگی روژین">رب گوجه روژین</button>
                     <button class="chip" data-query="ماکارونی زر ماکارون">زر ماکارون</button>
                 </div>
+                <div class="single-platform-grid" id="okalaGrid" style="margin-top: 1rem;"></div>
             </div>
 
-            <div class="single-platform-grid" id="okalaGrid">
-                <div class="state-empty" style="grid-column: 1 / -1;">
-                    <span class="icon">🏬</span>
-                    <p>نام کالا را در کادر بالا وارد کنید تا نتایج زنده اکالا نمایش داده شود.</p>
+            <!-- Catalog Table Panel -->
+            <div class="catalog-table-panel okala-catalog-panel">
+                <div class="table-filter-bar comp-filter-toolbar">
+                    <input type="text" id="okalaCatalogSearchInput" class="table-search-input" placeholder="🔍 فیلتر سریع کاتالوگ اکالا (نام کالا، کد، برند)...">
+                    
+                    <select id="okalaBrandFilter" class="comp-filter-select">
+                        <option value="">همه برندها</option>
+                    </select>
+
+                    <select id="okalaSupplierFilter" class="comp-filter-select">
+                        <option value="">همه تامین‌کنندگان / شعب</option>
+                    </select>
+
+                    <select id="okalaDiscountFilter" class="comp-filter-select">
+                        <option value="all">همه اقلام</option>
+                        <option value="discounted">فقط تخفیف‌دار</option>
+                        <option value="high_discount">تخفیف بالای ۲۰٪</option>
+                        <option value="in_stock">فقط اقلام موجود</option>
+                    </select>
+
+                    <select id="okalaSortSelect" class="comp-filter-select">
+                        <option value="updated_at:desc">جدیدترین استعلام</option>
+                        <option value="discounted_price:asc">ارزان‌ترین قیمت</option>
+                        <option value="discounted_price:desc">گران‌ترین قیمت</option>
+                        <option value="discount_percentage:desc">بیشترین تخفیف</option>
+                        <option value="title:asc">نام کالا (الفبا)</option>
+                    </select>
+
+                    <button class="btn btn-secondary btn-toolbar-refresh" id="refreshOkalaCatalogBtn" title="بازخوانی اطلاعات کاتالوگ">
+                        <img src="assests/update.png" alt="بازخوانی" class="btn-icon-img"> بازخوانی
+                    </button>
+
+                    <div class="view-switch-group">
+                        <button class="btn-view-mode active" id="okalaViewTableBtn" title="نمایش جدولی">☰ جدول</button>
+                        <button class="btn-view-mode" id="okalaViewGridBtn" title="نمایش کارتی">☷ کارت</button>
+                    </div>
+                </div>
+
+                <!-- Table View -->
+                <div class="table-responsive" id="okalaTableWrapper">
+                    <table class="custom-table" id="okalaCatalogTable">
+                        <thead>
+                            <tr>
+                                <th style="width: 55px; min-width: 55px;">تصویر</th>
+                                <th style="width: 110px; min-width: 110px;">کد کالا در اکالا</th>
+                                <th style="min-width: 280px; max-width: 380px;">نام و عنوان کالا در اکالا</th>
+                                <th style="width: 110px; min-width: 110px;">برند</th>
+                                <th style="width: 125px; min-width: 125px;">قیمت پایه اکالا</th>
+                                <th style="width: 135px; min-width: 135px;">قیمت نهایی با تخفیف</th>
+                                <th style="width: 90px; min-width: 90px;">درصد تخفیف</th>
+                                <th style="width: 100px; min-width: 100px;">وضعیت موجودی</th>
+                                <th style="width: 130px; min-width: 130px;">آخرین استعلام</th>
+                                <th style="width: 165px; min-width: 165px;">عملیات و تاریخچه</th>
+                            </tr>
+                        </thead>
+                        <tbody id="okalaCatalogTableBody">
+                            <tr>
+                                <td colspan="10" style="text-align: center; color: var(--color-text-muted); padding: 2.5rem;">
+                                    در حال بارگذاری کاتالوگ اکالا...
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Card Grid View (Alternative View) -->
+                <div class="single-platform-grid" id="okalaCatalogGrid" style="display: none; padding: 1rem 0;"></div>
+
+                <!-- Pagination Bar -->
+                <div class="table-pagination-bar" id="okalaPaginationBar">
+                    <div class="pagination-info">
+                        <span id="okalaPaginationInfo">نمایش ۱ تا ۵۰ از ۰ کالا</span>
+                    </div>
+                    <div class="pagination-controls">
+                        <button class="btn-page-nav" id="okalaPrevPageBtn" disabled>
+                            <span>→</span> صفحه قبل
+                        </button>
+                        <div class="pagination-numbers" id="okalaPageNumbers"></div>
+                        <button class="btn-page-nav" id="okalaNextPageBtn" disabled>
+                            صفحه بعد <span>←</span>
+                        </button>
+                    </div>
+                    <div class="pagination-per-page">
+                        <span>تعداد در صفحه:</span>
+                        <select id="okalaPerPageSelect" class="pagination-select">
+                            <option value="50" selected>۵۰</option>
+                            <option value="100">۱۰۰</option>
+                            <option value="200">۲۰۰</option>
+                        </select>
+                    </div>
                 </div>
             </div>
         </section>
@@ -551,8 +875,11 @@
                         >
                         <div class="autocomplete-dropdown" id="matcherAutocompleteDropdown"></div>
                     </div>
-                    <button class="btn btn-primary" id="matcherRunBtn">
-                        <span>⚡</span> ارزیابی و تطبیق هوشمند
+                    <button class="btn btn-primary" id="matcherRunBtn" title="تطبیق فوری با کالاهای ذخیره‌شده در دیتابیس">
+                        <span>⚡</span> تطبیق با دیتابیس (فوری)
+                    </button>
+                    <button class="btn btn-secondary" id="matcherLiveBtn" title="استعلام زنده از وب‌سرویس اسنپ و اکالا و ذخیره در دیتابیس">
+                        <span>🌐</span> استعلام زنده خارجی
                     </button>
                 </div>
 
@@ -1569,6 +1896,107 @@
                     <button class="btn btn-secondary" id="cdmCloseBtn">بستن</button>
                     <button class="btn btn-primary" id="cdmRefreshBtn">
                         <img src="assests/update.png" alt="بروزرسانی" class="btn-icon-img"> استعلام زنده و بروزرسانی قیمت
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Competitor Dedicated Price History Modal -->
+        <div class="modal-overlay" id="competitorPriceHistoryModal" style="display: none;">
+            <div class="modal-card cph-modal-card">
+                <div class="modal-header" id="cphmHeader">
+                    <div class="modal-header-brand">
+                        <img src="assests/website-snap.png" alt="Platform" class="cdm-platform-logo" id="cphmPlatformLogo">
+                        <div>
+                            <h3 class="modal-title" id="cphmTitle">سوابق و تاریخچه نوسانات قیمت کالا</h3>
+                            <span class="cdm-platform-subtitle" id="cphmSubtitle">رهگیری تغییرات قیمت در طول زمان با ثبت دقیق زمان استعلام</span>
+                        </div>
+                    </div>
+                    <button class="modal-close-btn" id="closeCphmModalBtn" title="بستن">✕</button>
+                </div>
+
+                <div class="modal-body cph-modal-body">
+                    <!-- Product Header in History Modal -->
+                    <div class="cph-product-header">
+                        <div class="cph-img-box" id="cphmImageBox">
+                            <img src="" alt="تصویر کالا" id="cphmProductImage" class="cph-img" onerror="this.onerror=null; this.parentElement.innerHTML='<span class=\'no-img\'>📦</span>';">
+                        </div>
+                        <div class="cph-meta-box">
+                            <div class="cph-tags-row">
+                                <span class="card-badge badge-snapp" id="cphmPlatformBadge">اسنپ اکسپرس</span>
+                                <span class="badge-code" id="cphmCodeBadge">کد: —</span>
+                                <span class="badge-barcode" id="cphmBrandBadge">برند: —</span>
+                                <span class="stock-badge" id="cphmStockBadge">موجود</span>
+                            </div>
+                            <h3 class="cph-product-title" id="cphmProductTitle">—</h3>
+                            <div class="cph-price-summary-row">
+                                <div>
+                                    <span class="cph-summary-label">آخرین قیمت فروش:</span>
+                                    <span class="cph-current-price" id="cphmCurrentPrice">—</span>
+                                </div>
+                                <div>
+                                    <span class="cph-summary-label">قیمت اولیه ثبت‌شده:</span>
+                                    <span class="cph-initial-price" id="cphmInitialPrice">—</span>
+                                </div>
+                                <div id="cphmTrendBadgeWrapper">
+                                    <span class="cph-trend-badge" id="cphmTrendBadge">—</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- History KPI Stats Row -->
+                    <div class="cph-stats-grid">
+                        <div class="cph-stat-card">
+                            <span class="cph-stat-label">کمترین قیمت ثبت‌شده</span>
+                            <span class="cph-stat-val val-min" id="cphmMinPrice">—</span>
+                        </div>
+                        <div class="cph-stat-card">
+                            <span class="cph-stat-label">بیشترین قیمت ثبت‌شده</span>
+                            <span class="cph-stat-val val-max" id="cphmMaxPrice">—</span>
+                        </div>
+                        <div class="cph-stat-card">
+                            <span class="cph-stat-label">میانگین قیمت</span>
+                            <span class="cph-stat-val" id="cphmAvgPrice">—</span>
+                        </div>
+                        <div class="cph-stat-card">
+                            <span class="cph-stat-label">تعداد دفعات ثبت</span>
+                            <span class="cph-stat-val val-count" id="cphmTotalPoints">۰ بار</span>
+                        </div>
+                    </div>
+
+                    <!-- Timeline Table of Price History -->
+                    <div class="cph-timeline-section">
+                        <h4 class="cph-section-title">📊 سوابق تغییرات قیمتی به ترتیب زمان استعلام</h4>
+                        <div class="table-responsive cph-table-wrap">
+                            <table class="custom-table cph-table" id="cphmTimelineTable">
+                                <thead>
+                                    <tr>
+                                        <th style="width: 45px;">ردیف</th>
+                                        <th>تاریخ و ساعت استعلام</th>
+                                        <th>قیمت مصرف‌کننده (پایه)</th>
+                                        <th>قیمت نهایی با تخفیف</th>
+                                        <th>درصد تخفیف</th>
+                                        <th>تغییر نسبت به نوبت قبل</th>
+                                        <th>وضعیت تغییر</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="cphmTimelineBody">
+                                    <tr>
+                                        <td colspan="7" style="text-align: center; color: var(--color-text-muted); padding: 2rem;">
+                                            در حال بارگذاری سوابق قیمت...
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="modal-footer cph-modal-footer">
+                    <button class="btn btn-secondary" id="cphmCloseBtn">بستن</button>
+                    <button class="btn btn-primary" id="cphmRefreshBtn">
+                        <img src="assests/update.png" alt="استعلام مجدد" class="btn-icon-img"> استعلام زنده و ثبت قیمت جدید
                     </button>
                 </div>
             </div>

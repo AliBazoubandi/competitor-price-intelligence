@@ -34,6 +34,10 @@ document.addEventListener('DOMContentLoaded', () => {
         // Page-specific initializers
         if (pageName === 'our-prices') {
             loadInternalCatalog();
+        } else if (pageName === 'snapp') {
+            loadSnappCatalog();
+        } else if (pageName === 'okala') {
+            loadOkalaCatalog();
         } else if (pageName === 'comparison') {
             loadComparisonTable();
         } else if (pageName === 'analytics') {
@@ -414,12 +418,1082 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // ==========================================
-    // 4. PAGE: SNAPP EXPRESS DEDICATED SEARCH
+    // 4. COMPETITOR CATALOG CONTROLLERS (SNAPP & OKALA)
     // ==========================================
+    
+    // Global function to update home page competitor count badges
+    async function loadCompetitorHomeCounts() {
+        try {
+            const res = await fetch('api/index.php?route=competitor-catalog-stats');
+            const data = await res.json();
+            if (data.status === 'success' && data.stats) {
+                const homeSnappCount = document.getElementById('homeSnappCount');
+                if (homeSnappCount && data.stats.snapp) {
+                    homeSnappCount.textContent = Number(data.stats.snapp.total_products || 0).toLocaleString('fa-IR') + ' کالا در اسنپ';
+                }
+                const homeOkalaCount = document.getElementById('homeOkalaCount');
+                if (homeOkalaCount && data.stats.okala) {
+                    homeOkalaCount.textContent = Number(data.stats.okala.total_products || 0).toLocaleString('fa-IR') + ' کالا در اکالا';
+                }
+            }
+        } catch (err) {
+            console.error('Failed to load competitor stats:', err);
+        }
+    }
+
+    async function loadCronSyncStatus() {
+        try {
+            const res = await fetch('api/index.php?route=competitor-sync-status');
+            const data = await res.json();
+            if (data.status === 'success' && data.last_run) {
+                const lr = data.last_run;
+                const rawTime = lr.completed_at || lr.started_at;
+                const timeStr = toJalaliDate(rawTime, { withTime: true });
+                const relStr = toJalaliRelative(rawTime);
+                const durationFa = Number(lr.duration_seconds || 0).toLocaleString('fa-IR');
+                const newFa = Number(lr.new_inserted || 0).toLocaleString('fa-IR');
+                const priceChangesFa = Number(lr.price_changes_logged || 0).toLocaleString('fa-IR');
+                const infoText = `آخرین اجرا: ${timeStr} (${relStr}) | ${durationFa} ثانیه | ${newFa} جدید | ${priceChangesFa} تغییر قیمت`;
+
+                const snappEl = document.getElementById('snappCronLastRun');
+                if (snappEl) snappEl.textContent = infoText;
+
+                const okalaEl = document.getElementById('okalaCronLastRun');
+                if (okalaEl) okalaEl.textContent = infoText;
+            }
+        } catch (err) {
+            console.error('Failed to load cron sync status:', err);
+        }
+    }
+
+    // Call on app startup
+    loadCompetitorHomeCounts();
+    loadCronSyncStatus();
+
+    // ------------------------------------------
+    // SNAPP EXPRESS CATALOG STATE & CONTROLLER
+    // ------------------------------------------
+    const snappState = {
+        page: 1,
+        limit: 50,
+        search: '',
+        brand: '',
+        supplier: '',
+        discount: 'all',
+        sort: 'updated_at:desc',
+        total: 0,
+        viewMode: 'table',
+        brandsLoaded: false,
+        suppliersLoaded: false
+    };
+
+    const snappCatalogSearchInput = document.getElementById('snappCatalogSearchInput');
+    const snappBrandFilter = document.getElementById('snappBrandFilter');
+    const snappSupplierFilter = document.getElementById('snappSupplierFilter');
+    const snappDiscountFilter = document.getElementById('snappDiscountFilter');
+    const snappSortSelect = document.getElementById('snappSortSelect');
+    const refreshSnappCatalogBtn = document.getElementById('refreshSnappCatalogBtn');
+    const syncSnappCatalogBtn = document.getElementById('syncSnappCatalogBtn');
+    const snappToggleLiveSearchBtn = document.getElementById('snappToggleLiveSearchBtn');
+    const snappLiveSearchPanel = document.getElementById('snappLiveSearchPanel');
+    const snappCatalogTable = document.getElementById('snappCatalogTable');
+    const snappCatalogTableBody = document.getElementById('snappCatalogTableBody');
+    const snappCatalogGrid = document.getElementById('snappCatalogGrid');
+    const snappTableWrapper = document.getElementById('snappTableWrapper');
+    const snappViewTableBtn = document.getElementById('snappViewTableBtn');
+    const snappViewGridBtn = document.getElementById('snappViewGridBtn');
+    const snappPrevPageBtn = document.getElementById('snappPrevPageBtn');
+    const snappNextPageBtn = document.getElementById('snappNextPageBtn');
+    const snappPerPageSelect = document.getElementById('snappPerPageSelect');
+
+    let snappSearchDebounceTimer = null;
+    if (snappCatalogSearchInput) {
+        snappCatalogSearchInput.addEventListener('input', () => {
+            clearTimeout(snappSearchDebounceTimer);
+            snappSearchDebounceTimer = setTimeout(() => {
+                snappState.search = snappCatalogSearchInput.value.trim();
+                snappState.page = 1;
+                loadSnappCatalog();
+            }, 350);
+        });
+    }
+
+    if (snappBrandFilter) {
+        snappBrandFilter.addEventListener('change', () => {
+            snappState.brand = snappBrandFilter.value;
+            snappState.page = 1;
+            loadSnappCatalog();
+        });
+    }
+
+    if (snappSupplierFilter) {
+        snappSupplierFilter.addEventListener('change', () => {
+            snappState.supplier = snappSupplierFilter.value;
+            snappState.page = 1;
+            loadSnappCatalog();
+        });
+    }
+
+    if (snappDiscountFilter) {
+        snappDiscountFilter.addEventListener('change', () => {
+            snappState.discount = snappDiscountFilter.value;
+            snappState.page = 1;
+            loadSnappCatalog();
+        });
+    }
+
+    if (snappSortSelect) {
+        snappSortSelect.addEventListener('change', () => {
+            snappState.sort = snappSortSelect.value;
+            snappState.page = 1;
+            loadSnappCatalog();
+        });
+    }
+
+    if (refreshSnappCatalogBtn) {
+        refreshSnappCatalogBtn.addEventListener('click', () => {
+            loadSnappCatalog();
+            showToast('کاتالوگ اسنپ اکسپرس بازخوانی شد', 'info');
+        });
+    }
+
+    if (snappToggleLiveSearchBtn && snappLiveSearchPanel) {
+        snappToggleLiveSearchBtn.addEventListener('click', () => {
+            const isHidden = snappLiveSearchPanel.style.display === 'none';
+            snappLiveSearchPanel.style.display = isHidden ? 'block' : 'none';
+            snappToggleLiveSearchBtn.classList.toggle('active', isHidden);
+            if (isHidden) {
+                document.getElementById('snappSearchInput')?.focus();
+            }
+        });
+    }
+
+    if (snappViewTableBtn && snappViewGridBtn) {
+        snappViewTableBtn.addEventListener('click', () => {
+            snappState.viewMode = 'table';
+            snappViewTableBtn.classList.add('active');
+            snappViewGridBtn.classList.remove('active');
+            if (snappTableWrapper) snappTableWrapper.style.display = 'block';
+            if (snappCatalogGrid) snappCatalogGrid.style.display = 'none';
+        });
+
+        snappViewGridBtn.addEventListener('click', () => {
+            snappState.viewMode = 'grid';
+            snappViewGridBtn.classList.add('active');
+            snappViewTableBtn.classList.remove('active');
+            if (snappTableWrapper) snappTableWrapper.style.display = 'none';
+            if (snappCatalogGrid) snappCatalogGrid.style.display = 'grid';
+        });
+    }
+
+    if (snappPrevPageBtn) {
+        snappPrevPageBtn.addEventListener('click', () => {
+            if (snappState.page > 1) {
+                snappState.page--;
+                loadSnappCatalog();
+            }
+        });
+    }
+
+    if (snappNextPageBtn) {
+        snappNextPageBtn.addEventListener('click', () => {
+            const maxPages = Math.ceil(snappState.total / snappState.limit);
+            if (snappState.page < maxPages) {
+                snappState.page++;
+                loadSnappCatalog();
+            }
+        });
+    }
+
+    if (snappPerPageSelect) {
+        snappPerPageSelect.addEventListener('change', () => {
+            snappState.limit = parseInt(snappPerPageSelect.value, 10) || 50;
+            snappState.page = 1;
+            loadSnappCatalog();
+        });
+    }
+
+    if (syncSnappCatalogBtn) {
+        syncSnappCatalogBtn.addEventListener('click', async () => {
+            syncSnappCatalogBtn.disabled = true;
+            syncSnappCatalogBtn.innerHTML = `<span>⏳</span> در حال همگام‌سازی با اسنپ...`;
+            try {
+                const res = await fetch('api/index.php?route=sync-competitor-catalog&platform=snapp', { method: 'POST' });
+                const json = await res.json();
+                if (json.status === 'success') {
+                    const r = json.result;
+                    showToast(`همگام‌سازی اسنپ انجام شد: ${r.inserted} کالای جدید، ${r.updated} بروزرسانی و ${r.price_changes} تغییر قیمت ثبت گردید.`, 'success');
+                    loadSnappCatalog();
+                    loadCompetitorHomeCounts();
+                } else {
+                    showToast(json.message || 'خطا در همگام‌سازی با اسنپ', 'error');
+                }
+            } catch (err) {
+                showToast('خطا در ارتباط با سرور هنگام همگام‌سازی اسنپ', 'error');
+            } finally {
+                syncSnappCatalogBtn.disabled = false;
+                syncSnappCatalogBtn.innerHTML = `<img src="assests/update.png" alt="همگام‌سازی" class="btn-icon-img"> همگام‌سازی با اسنپ`;
+            }
+        });
+    }
+
+    const btnTriggerMultiCitySync = document.getElementById('btnTriggerMultiCitySync');
+    if (btnTriggerMultiCitySync) {
+        btnTriggerMultiCitySync.addEventListener('click', async () => {
+            btnTriggerMultiCitySync.disabled = true;
+            btnTriggerMultiCitySync.classList.add('spinning');
+            showToast('همگام‌سازی چندشهری اسنپ (تهران، مشهد، اصفهان، شیراز، تبریز) آغاز شد...', 'info');
+            try {
+                const res = await fetch('api/index.php?route=trigger-cron-sync&target=snapp', { method: 'POST' });
+                const json = await res.json();
+                if (json.status === 'success' && json.data) {
+                    const d = json.data;
+                    showToast(`همگام‌سازی چندشهری با موفقیت انجام شد: ${d.new_inserted} کالای جدید و ${d.price_changes_logged} نوسان قیمت ثبت شد.`, 'success');
+                    loadSnappCatalog();
+                    loadCompetitorHomeCounts();
+                    loadCronSyncStatus();
+                } else {
+                    showToast(json.message || 'خطا در اجرای همگام‌سازی', 'error');
+                }
+            } catch (e) {
+                showToast('خطا در برقراری ارتباط با سرور', 'error');
+            } finally {
+                btnTriggerMultiCitySync.disabled = false;
+                btnTriggerMultiCitySync.classList.remove('spinning');
+            }
+        });
+    }
+
+    async function loadSnappCatalog() {
+        if (!snappCatalogTableBody) return;
+
+        snappCatalogTableBody.innerHTML = `
+            <tr>
+                <td colspan="10" style="text-align: center; color: var(--color-text-muted); padding: 2.5rem;">
+                    <div class="spinner" style="margin: 0 auto 0.75rem;"></div>
+                    <span>در حال بارگذاری کاتالوگ اسنپ اکسپرس...</span>
+                </td>
+            </tr>
+        `;
+
+        if (snappCatalogGrid) {
+            snappCatalogGrid.innerHTML = `
+                <div class="state-loading" style="grid-column: 1 / -1;">
+                    <div class="spinner"></div>
+                    <p>در حال بارگذاری کاتالوگ اسنپ اکسپرس...</p>
+                </div>
+            `;
+        }
+
+        const [sortBy, sortDir] = snappState.sort.split(':');
+        const queryParams = new URLSearchParams({
+            route: 'competitor-products',
+            platform: 'snapp',
+            page: snappState.page,
+            limit: snappState.limit,
+            search: snappState.search,
+            brand: snappState.brand,
+            supplier: snappState.supplier,
+            discount_filter: snappState.discount,
+            sort_by: sortBy || 'updated_at',
+            sort_dir: sortDir || 'desc'
+        });
+
+        try {
+            const res = await fetch(`api/index.php?${queryParams.toString()}`);
+            const json = await res.json();
+
+            if (json.status === 'success') {
+                snappState.total = json.pagination.total_records;
+
+                // Update KPIs
+                if (json.stats) {
+                    const kpiTotal = document.getElementById('snappKpiTotal');
+                    if (kpiTotal) kpiTotal.textContent = Number(json.stats.total_products || 0).toLocaleString('fa-IR');
+
+                    const kpiDisc = document.getElementById('snappKpiDiscounted');
+                    if (kpiDisc) kpiDisc.textContent = Number(json.stats.discounted_products || 0).toLocaleString('fa-IR');
+
+                    const kpiAvg = document.getElementById('snappKpiAvgDiscount');
+                    if (kpiAvg) kpiAvg.textContent = `${Number(json.stats.avg_discount_pct || 0).toLocaleString('fa-IR')}٪`;
+
+                    const kpiStock = document.getElementById('snappKpiInStock');
+                    if (kpiStock) kpiStock.textContent = Number(json.stats.in_stock_products || 0).toLocaleString('fa-IR');
+
+                    const kpiLast = document.getElementById('snappKpiLastSync');
+                    if (kpiLast) {
+                        kpiLast.textContent = json.stats.last_updated ? toJalaliDate(json.stats.last_updated, { withTime: true }) : '—';
+                    }
+
+                    const badge = document.getElementById('snappCatalogTotalBadge');
+                    if (badge) badge.textContent = `${Number(json.pagination.total_records).toLocaleString('fa-IR')} کالا`;
+                }
+
+                // Populate brand options once
+                if (!snappState.brandsLoaded && Array.isArray(json.brands) && json.brands.length > 0 && snappBrandFilter) {
+                    json.brands.forEach(b => {
+                        const opt = document.createElement('option');
+                        opt.value = b;
+                        opt.textContent = b;
+                        snappBrandFilter.appendChild(opt);
+                    });
+                    snappState.brandsLoaded = true;
+                }
+
+                // Populate supplier options once
+                if (!snappState.suppliersLoaded && Array.isArray(json.suppliers) && json.suppliers.length > 0 && snappSupplierFilter) {
+                    json.suppliers.forEach(s => {
+                        const opt = document.createElement('option');
+                        opt.value = s;
+                        opt.textContent = s;
+                        snappSupplierFilter.appendChild(opt);
+                    });
+                    snappState.suppliersLoaded = true;
+                }
+
+                renderCompetitorCatalogRows('snapp', json.products, snappCatalogTableBody);
+                renderCompetitorCatalogGrid('snapp', json.products, snappCatalogGrid);
+                renderCompetitorPagination('snapp', json.pagination);
+            } else {
+                snappCatalogTableBody.innerHTML = `
+                    <tr>
+                        <td colspan="10" style="text-align: center; color: var(--c-coral); padding: 2.5rem;">
+                            خطا در دریافت اطلاعات: ${escapeHtml(json.message || 'خطای نامشخص')}
+                        </td>
+                    </tr>
+                `;
+            }
+        } catch (err) {
+            snappCatalogTableBody.innerHTML = `
+                <tr>
+                    <td colspan="10" style="text-align: center; color: var(--c-coral); padding: 2.5rem;">
+                        خطا در برقراری ارتباط با سرور
+                    </td>
+                </tr>
+            `;
+        }
+    }
+
+    // ------------------------------------------
+    // OKALA CATALOG STATE & CONTROLLER
+    // ------------------------------------------
+    const okalaState = {
+        page: 1,
+        limit: 50,
+        search: '',
+        brand: '',
+        supplier: '',
+        discount: 'all',
+        sort: 'updated_at:desc',
+        total: 0,
+        viewMode: 'table',
+        brandsLoaded: false,
+        suppliersLoaded: false
+    };
+
+    const okalaCatalogSearchInput = document.getElementById('okalaCatalogSearchInput');
+    const okalaBrandFilter = document.getElementById('okalaBrandFilter');
+    const okalaSupplierFilter = document.getElementById('okalaSupplierFilter');
+    const okalaDiscountFilter = document.getElementById('okalaDiscountFilter');
+    const okalaSortSelect = document.getElementById('okalaSortSelect');
+    const refreshOkalaCatalogBtn = document.getElementById('refreshOkalaCatalogBtn');
+    const syncOkalaCatalogBtn = document.getElementById('syncOkalaCatalogBtn');
+    const okalaToggleLiveSearchBtn = document.getElementById('okalaToggleLiveSearchBtn');
+    const okalaLiveSearchPanel = document.getElementById('okalaLiveSearchPanel');
+    const okalaCatalogTable = document.getElementById('okalaCatalogTable');
+    const okalaCatalogTableBody = document.getElementById('okalaCatalogTableBody');
+    const okalaCatalogGrid = document.getElementById('okalaCatalogGrid');
+    const okalaTableWrapper = document.getElementById('okalaTableWrapper');
+    const okalaViewTableBtn = document.getElementById('okalaViewTableBtn');
+    const okalaViewGridBtn = document.getElementById('okalaViewGridBtn');
+    const okalaPrevPageBtn = document.getElementById('okalaPrevPageBtn');
+    const okalaNextPageBtn = document.getElementById('okalaNextPageBtn');
+    const okalaPerPageSelect = document.getElementById('okalaPerPageSelect');
+
+    let okalaSearchDebounceTimer = null;
+    if (okalaCatalogSearchInput) {
+        okalaCatalogSearchInput.addEventListener('input', () => {
+            clearTimeout(okalaSearchDebounceTimer);
+            okalaSearchDebounceTimer = setTimeout(() => {
+                okalaState.search = okalaCatalogSearchInput.value.trim();
+                okalaState.page = 1;
+                loadOkalaCatalog();
+            }, 350);
+        });
+    }
+
+    if (okalaBrandFilter) {
+        okalaBrandFilter.addEventListener('change', () => {
+            okalaState.brand = okalaBrandFilter.value;
+            okalaState.page = 1;
+            loadOkalaCatalog();
+        });
+    }
+
+    if (okalaSupplierFilter) {
+        okalaSupplierFilter.addEventListener('change', () => {
+            okalaState.supplier = okalaSupplierFilter.value;
+            okalaState.page = 1;
+            loadOkalaCatalog();
+        });
+    }
+
+    if (okalaDiscountFilter) {
+        okalaDiscountFilter.addEventListener('change', () => {
+            okalaState.discount = okalaDiscountFilter.value;
+            okalaState.page = 1;
+            loadOkalaCatalog();
+        });
+    }
+
+    if (okalaSortSelect) {
+        okalaSortSelect.addEventListener('change', () => {
+            okalaState.sort = okalaSortSelect.value;
+            okalaState.page = 1;
+            loadOkalaCatalog();
+        });
+    }
+
+    if (refreshOkalaCatalogBtn) {
+        refreshOkalaCatalogBtn.addEventListener('click', () => {
+            loadOkalaCatalog();
+            showToast('کاتالوگ اکالا بازخوانی شد', 'info');
+        });
+    }
+
+    if (okalaToggleLiveSearchBtn && okalaLiveSearchPanel) {
+        okalaToggleLiveSearchBtn.addEventListener('click', () => {
+            const isHidden = okalaLiveSearchPanel.style.display === 'none';
+            okalaLiveSearchPanel.style.display = isHidden ? 'block' : 'none';
+            okalaToggleLiveSearchBtn.classList.toggle('active', isHidden);
+            if (isHidden) {
+                document.getElementById('okalaSearchInput')?.focus();
+            }
+        });
+    }
+
+    if (okalaViewTableBtn && okalaViewGridBtn) {
+        okalaViewTableBtn.addEventListener('click', () => {
+            okalaState.viewMode = 'table';
+            okalaViewTableBtn.classList.add('active');
+            okalaViewGridBtn.classList.remove('active');
+            if (okalaTableWrapper) okalaTableWrapper.style.display = 'block';
+            if (okalaCatalogGrid) okalaCatalogGrid.style.display = 'none';
+        });
+
+        okalaViewGridBtn.addEventListener('click', () => {
+            okalaState.viewMode = 'grid';
+            okalaViewGridBtn.classList.add('active');
+            okalaViewTableBtn.classList.remove('active');
+            if (okalaTableWrapper) okalaTableWrapper.style.display = 'none';
+            if (okalaCatalogGrid) okalaCatalogGrid.style.display = 'grid';
+        });
+    }
+
+    if (okalaPrevPageBtn) {
+        okalaPrevPageBtn.addEventListener('click', () => {
+            if (okalaState.page > 1) {
+                okalaState.page--;
+                loadOkalaCatalog();
+            }
+        });
+    }
+
+    if (okalaNextPageBtn) {
+        okalaNextPageBtn.addEventListener('click', () => {
+            const maxPages = Math.ceil(okalaState.total / okalaState.limit);
+            if (okalaState.page < maxPages) {
+                okalaState.page++;
+                loadOkalaCatalog();
+            }
+        });
+    }
+
+    if (okalaPerPageSelect) {
+        okalaPerPageSelect.addEventListener('change', () => {
+            okalaState.limit = parseInt(okalaPerPageSelect.value, 10) || 50;
+            okalaState.page = 1;
+            loadOkalaCatalog();
+        });
+    }
+
+    if (syncOkalaCatalogBtn) {
+        syncOkalaCatalogBtn.addEventListener('click', async () => {
+            syncOkalaCatalogBtn.disabled = true;
+            syncOkalaCatalogBtn.innerHTML = `<span>⏳</span> در حال همگام‌سازی با اکالا...`;
+            try {
+                const res = await fetch('api/index.php?route=sync-competitor-catalog&platform=okala', { method: 'POST' });
+                const json = await res.json();
+                if (json.status === 'success') {
+                    const r = json.result;
+                    showToast(`همگام‌سازی اکالا انجام شد: ${r.inserted} کالای جدید، ${r.updated} بروزرسانی و ${r.price_changes} تغییر قیمت ثبت گردید.`, 'success');
+                    loadOkalaCatalog();
+                    loadCompetitorHomeCounts();
+                } else {
+                    showToast(json.message || 'خطا در همگام‌سازی با اکالا', 'error');
+                }
+            } catch (err) {
+                showToast('خطا در ارتباط با سرور هنگام همگام‌سازی اکالا', 'error');
+            } finally {
+                syncOkalaCatalogBtn.disabled = false;
+                syncOkalaCatalogBtn.innerHTML = `<img src="assests/update.png" alt="همگام‌سازی" class="btn-icon-img"> همگام‌سازی با اکالا`;
+            }
+        });
+    }
+
+    const btnTriggerOkalaSync = document.getElementById('btnTriggerOkalaSync');
+    if (btnTriggerOkalaSync) {
+        btnTriggerOkalaSync.addEventListener('click', async () => {
+            btnTriggerOkalaSync.disabled = true;
+            btnTriggerOkalaSync.classList.add('spinning');
+            showToast('همگام‌سازی شعب اکالا آغاز شد...', 'info');
+            try {
+                const res = await fetch('api/index.php?route=trigger-cron-sync&target=okala', { method: 'POST' });
+                const json = await res.json();
+                if (json.status === 'success' && json.data) {
+                    const d = json.data;
+                    showToast(`همگام‌سازی اکالا انجام شد: ${d.new_inserted} کالای جدید و ${d.price_changes_logged} نوسان قیمت ثبت شد.`, 'success');
+                    loadOkalaCatalog();
+                    loadCompetitorHomeCounts();
+                    loadCronSyncStatus();
+                } else {
+                    showToast(json.message || 'خطا در اجرای همگام‌سازی', 'error');
+                }
+            } catch (e) {
+                showToast('خطا در برقراری ارتباط با سرور', 'error');
+            } finally {
+                btnTriggerOkalaSync.disabled = false;
+                btnTriggerOkalaSync.classList.remove('spinning');
+            }
+        });
+    }
+
+    async function loadOkalaCatalog() {
+        if (!okalaCatalogTableBody) return;
+
+        okalaCatalogTableBody.innerHTML = `
+            <tr>
+                <td colspan="10" style="text-align: center; color: var(--color-text-muted); padding: 2.5rem;">
+                    <div class="spinner" style="margin: 0 auto 0.75rem;"></div>
+                    <span>در حال بارگذاری کاتالوگ اکالا...</span>
+                </td>
+            </tr>
+        `;
+
+        if (okalaCatalogGrid) {
+            okalaCatalogGrid.innerHTML = `
+                <div class="state-loading" style="grid-column: 1 / -1;">
+                    <div class="spinner"></div>
+                    <p>در حال بارگذاری کاتالوگ اکالا...</p>
+                </div>
+            `;
+        }
+
+        const [sortBy, sortDir] = okalaState.sort.split(':');
+        const queryParams = new URLSearchParams({
+            route: 'competitor-products',
+            platform: 'okala',
+            page: okalaState.page,
+            limit: okalaState.limit,
+            search: okalaState.search,
+            brand: okalaState.brand,
+            supplier: okalaState.supplier,
+            discount_filter: okalaState.discount,
+            sort_by: sortBy || 'updated_at',
+            sort_dir: sortDir || 'desc'
+        });
+
+        try {
+            const res = await fetch(`api/index.php?${queryParams.toString()}`);
+            const json = await res.json();
+
+            if (json.status === 'success') {
+                okalaState.total = json.pagination.total_records;
+
+                // Update KPIs
+                if (json.stats) {
+                    const kpiTotal = document.getElementById('okalaKpiTotal');
+                    if (kpiTotal) kpiTotal.textContent = Number(json.stats.total_products || 0).toLocaleString('fa-IR');
+
+                    const kpiDisc = document.getElementById('okalaKpiDiscounted');
+                    if (kpiDisc) kpiDisc.textContent = Number(json.stats.discounted_products || 0).toLocaleString('fa-IR');
+
+                    const kpiAvg = document.getElementById('okalaKpiAvgDiscount');
+                    if (kpiAvg) kpiAvg.textContent = `${Number(json.stats.avg_discount_pct || 0).toLocaleString('fa-IR')}٪`;
+
+                    const kpiStock = document.getElementById('okalaKpiInStock');
+                    if (kpiStock) kpiStock.textContent = Number(json.stats.in_stock_products || 0).toLocaleString('fa-IR');
+
+                    const kpiLast = document.getElementById('okalaKpiLastSync');
+                    if (kpiLast) {
+                        kpiLast.textContent = json.stats.last_updated ? toJalaliDate(json.stats.last_updated, { withTime: true }) : '—';
+                    }
+
+                    const badge = document.getElementById('okalaCatalogTotalBadge');
+                    if (badge) badge.textContent = `${Number(json.pagination.total_records).toLocaleString('fa-IR')} کالا`;
+                }
+
+                // Populate brand options once
+                if (!okalaState.brandsLoaded && Array.isArray(json.brands) && json.brands.length > 0 && okalaBrandFilter) {
+                    json.brands.forEach(b => {
+                        const opt = document.createElement('option');
+                        opt.value = b;
+                        opt.textContent = b;
+                        okalaBrandFilter.appendChild(opt);
+                    });
+                    okalaState.brandsLoaded = true;
+                }
+
+                // Populate supplier options once
+                if (!okalaState.suppliersLoaded && Array.isArray(json.suppliers) && json.suppliers.length > 0 && okalaSupplierFilter) {
+                    json.suppliers.forEach(s => {
+                        const opt = document.createElement('option');
+                        opt.value = s;
+                        opt.textContent = s;
+                        okalaSupplierFilter.appendChild(opt);
+                    });
+                    okalaState.suppliersLoaded = true;
+                }
+
+                renderCompetitorCatalogRows('okala', json.products, okalaCatalogTableBody);
+                renderCompetitorCatalogGrid('okala', json.products, okalaCatalogGrid);
+                renderCompetitorPagination('okala', json.pagination);
+            } else {
+                okalaCatalogTableBody.innerHTML = `
+                    <tr>
+                        <td colspan="10" style="text-align: center; color: var(--c-coral); padding: 2.5rem;">
+                            خطا در دریافت اطلاعات: ${escapeHtml(json.message || 'خطای نامشخص')}
+                        </td>
+                    </tr>
+                `;
+            }
+        } catch (err) {
+            okalaCatalogTableBody.innerHTML = `
+                <tr>
+                    <td colspan="10" style="text-align: center; color: var(--c-coral); padding: 2.5rem;">
+                        خطا در برقراری ارتباط با سرور
+                    </td>
+                </tr>
+            `;
+        }
+    }
+
+    // ------------------------------------------
+    // SHARED COMPETITOR RENDERERS & PAGINATION
+    // ------------------------------------------
+    function renderCompetitorCatalogRows(platform, products, tbody) {
+        tbody.innerHTML = '';
+        if (!Array.isArray(products) || products.length === 0) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="10" style="text-align: center; color: var(--color-text-muted); padding: 3rem;">
+                        <span>🔍 هیچ کالایی با فیلترهای انتخابی یافت نشد.</span>
+                    </td>
+                </tr>
+            `;
+            return;
+        }
+
+        products.forEach(p => {
+            const tr = document.createElement('tr');
+
+            const hasDiscount = p.price > p.discounted_price && p.discount_percentage > 0;
+            const discountBadge = hasDiscount
+                ? `<span class="discount-badge">${Number(p.discount_percentage).toLocaleString('fa-IR')}٪</span>`
+                : `<span class="badge-flat" style="color: var(--color-text-muted);">—</span>`;
+
+            const stockHtml = p.stock_count !== null && p.stock_count !== undefined
+                ? (p.stock_count > 0 ? `<span class="stock-badge">موجود (${p.stock_count})</span>` : `<span class="stock-badge" style="background: rgba(239, 68, 68, 0.15); color: #F87171;">ناموجود</span>`)
+                : `<span class="stock-badge">موجود</span>`;
+
+            const imgHtml = p.image_url
+                ? `<img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.title)}" class="comp-table-thumb" loading="lazy" onerror="this.onerror=null; this.parentElement.innerHTML='<span class=\'no-img\'>📦</span>';">`
+                : `<span class="no-img">📦</span>`;
+
+            const origPriceHtml = hasDiscount
+                ? `<span style="text-decoration: line-through; color: var(--color-text-muted); font-size: 0.85rem;">${formatPrice(p.price)}</span>`
+                : formatPrice(p.price);
+
+            const finalPriceColor = platform === 'snapp' ? 'var(--c-lime)' : 'var(--color-okala)';
+
+            tr.innerHTML = `
+                <td>
+                    <div class="comp-table-thumb-box">${imgHtml}</div>
+                </td>
+                <td>
+                    <span class="badge-code" style="font-size: 0.8rem;">${escapeHtml(p.platform_product_id)}</span>
+                </td>
+                <td class="comp-title-cell">
+                    <div class="comp-title-text">${escapeHtml(p.title)}</div>
+                    ${p.vendor_name ? `<div class="comp-vendor-text">تامین‌کننده: ${escapeHtml(p.vendor_name)}</div>` : ''}
+                </td>
+                <td>
+                    <span class="badge-barcode">${escapeHtml(p.brand_name || 'عمومی')}</span>
+                </td>
+                <td>${origPriceHtml}</td>
+                <td>
+                    <span style="font-weight: 900; color: ${finalPriceColor}; font-size: 0.95rem;">${formatPrice(p.discounted_price)}</span>
+                </td>
+                <td>${discountBadge}</td>
+                <td>${stockHtml}</td>
+                <td style="font-size: 0.8rem; color: var(--color-text-muted); direction: rtl; text-align: right; font-weight: 600;">
+                    ${toJalaliDate(p.updated_at, { withTime: true })}
+                </td>
+                <td>
+                    <div class="row-actions-flex comp-actions-cell">
+                        <button class="btn-comp-history" data-platform="${platform}" data-id="${escapeHtml(p.platform_product_id)}" title="مشاهده نمودار و تاریخچه قیمت">
+                            <span>📊</span>
+                            <span>تاریخچه</span>
+                        </button>
+                        <button class="btn-refresh-row btn-comp-refresh" data-platform="${platform}" data-id="${escapeHtml(p.platform_product_id)}" data-title="${escapeHtml(p.title)}" title="استعلام زنده و بروزرسانی قیمت">
+                            <img src="assests/update.png" alt="بروزرسانی" class="btn-icon-img">
+                        </button>
+                    </div>
+                </td>
+            `;
+
+            // Action listeners
+            tr.querySelector('.btn-comp-history').addEventListener('click', () => {
+                openCompetitorPriceHistoryModal(platform, p.platform_product_id);
+            });
+
+            tr.querySelector('.btn-comp-refresh').addEventListener('click', (e) => {
+                const btn = e.currentTarget;
+                refreshSingleCompetitorItem(platform, p.platform_product_id, p.title, btn);
+            });
+
+            tbody.appendChild(tr);
+        });
+    }
+
+    function renderCompetitorCatalogGrid(platform, products, grid) {
+        if (!grid) return;
+        grid.innerHTML = '';
+        if (!Array.isArray(products) || products.length === 0) {
+            grid.innerHTML = `
+                <div class="state-empty" style="grid-column: 1 / -1;">
+                    <span class="icon">🔍</span>
+                    <p>هیچ کالایی با فیلترهای انتخابی یافت نشد.</p>
+                </div>
+            `;
+            return;
+        }
+
+        products.forEach(p => {
+            const card = document.createElement('div');
+            card.className = 'grid-product-card';
+
+            const discountBadge = p.discount_percentage > 0
+                ? `<span class="discount-badge">${Number(p.discount_percentage).toLocaleString('fa-IR')}٪ تخفیف</span>`
+                : '';
+
+            const stockText = p.stock_count !== null && p.stock_count !== undefined
+                ? (p.stock_count > 0 ? `موجودی: ${p.stock_count}` : 'ناموجود')
+                : 'موجود';
+
+            const imageHtml = p.image_url
+                ? `<img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.title || '')}" loading="lazy" onerror="this.onerror=null; this.parentElement.innerHTML='<span class=\'no-img\'>📦</span>';">`
+                : `<span class="no-img">📦</span>`;
+
+            card.innerHTML = `
+                <div>
+                    <div class="gpc-image-box">
+                        ${imageHtml}
+                    </div>
+                    <div class="gpc-id-row">
+                        <span class="card-id-tag">کد: ${escapeHtml(p.platform_product_id || '—')}</span>
+                        <span class="stock-badge">${stockText}</span>
+                    </div>
+                    <h4 class="gpc-title">${escapeHtml(p.title || 'بدون عنوان')}</h4>
+                    <div style="font-size: 0.78rem; color: var(--color-text-muted); margin-top: 4px;">برند: ${escapeHtml(p.brand_name || 'عمومی')}</div>
+                </div>
+                <div>
+                    <div class="gpc-pricing-row">
+                        <div class="price-container">
+                            ${p.price > p.discounted_price ? `<span class="original-price">${formatPrice(p.price)}</span>` : ''}
+                            <span class="final-price">${formatPrice(p.discounted_price)}</span>
+                        </div>
+                        ${discountBadge}
+                    </div>
+                    <div style="margin-top: 0.75rem; display: flex; gap: 0.5rem;">
+                        <button class="btn btn-secondary btn-sm" style="flex: 1;" onclick="window.openCompetitorPriceHistory('${platform}', '${escapeHtml(p.platform_product_id)}')">
+                            <span>📊</span> تاریخچه قیمت
+                        </button>
+                    </div>
+                </div>
+            `;
+            grid.appendChild(card);
+        });
+    }
+
+    function renderCompetitorPagination(platform, pagination) {
+        const isSnapp = platform === 'snapp';
+        const infoEl = document.getElementById(isSnapp ? 'snappPaginationInfo' : 'okalaPaginationInfo');
+        const prevBtn = document.getElementById(isSnapp ? 'snappPrevPageBtn' : 'okalaPrevPageBtn');
+        const nextBtn = document.getElementById(isSnapp ? 'snappNextPageBtn' : 'okalaNextPageBtn');
+        const numbersEl = document.getElementById(isSnapp ? 'snappPageNumbers' : 'okalaPageNumbers');
+
+        const { page, total_pages, total_records, limit } = pagination;
+
+        if (infoEl) {
+            const start = total_records === 0 ? 0 : (page - 1) * limit + 1;
+            const end = Math.min(page * limit, total_records);
+            infoEl.textContent = `نمایش ${Number(start).toLocaleString('fa-IR')} تا ${Number(end).toLocaleString('fa-IR')} از ${Number(total_records).toLocaleString('fa-IR')} کالا`;
+        }
+
+        if (prevBtn) prevBtn.disabled = page <= 1;
+        if (nextBtn) nextBtn.disabled = page >= total_pages;
+
+        if (numbersEl) {
+            numbersEl.innerHTML = '';
+            let startP = Math.max(1, page - 2);
+            let endP = Math.min(total_pages, page + 2);
+
+            for (let i = startP; i <= endP; i++) {
+                const btn = document.createElement('button');
+                btn.className = `btn-page-number ${i === page ? 'active' : ''}`;
+                btn.textContent = Number(i).toLocaleString('fa-IR');
+                btn.addEventListener('click', () => {
+                    if (isSnapp) {
+                        snappState.page = i;
+                        loadSnappCatalog();
+                    } else {
+                        okalaState.page = i;
+                        loadOkalaCatalog();
+                    }
+                });
+                numbersEl.appendChild(btn);
+            }
+        }
+    }
+
+    // ------------------------------------------
+    // REFRESH SINGLE COMPETITOR PRODUCT VIA API
+    // ------------------------------------------
+    async function refreshSingleCompetitorItem(platform, productId, title, triggerBtn) {
+        if (triggerBtn) {
+            triggerBtn.disabled = true;
+            triggerBtn.classList.add('spinning');
+        }
+
+        try {
+            const res = await fetch(`api/index.php?route=refresh-competitor-item&platform=${platform}&product_id=${encodeURIComponent(productId)}&title=${encodeURIComponent(title || '')}`);
+            const json = await res.json();
+            if (json.status === 'success') {
+                showToast(`قیمت کالا با موفقیت از ${platform === 'snapp' ? 'اسنپ' : 'اکالا'} بروز شد`, 'success');
+                if (platform === 'snapp') loadSnappCatalog();
+                else loadOkalaCatalog();
+            } else {
+                showToast(json.message || 'کالا در استعلام لحظه‌ای رقیب یافت نشد', 'info');
+            }
+        } catch (err) {
+            showToast('خطا در استعلام قیمت رقیب', 'error');
+        } finally {
+            if (triggerBtn) {
+                triggerBtn.disabled = false;
+                triggerBtn.classList.remove('spinning');
+            }
+        }
+    }
+
+    // ------------------------------------------
+    // COMPETITOR PRICE HISTORY MODAL CONTROLLER
+    // ------------------------------------------
+    const competitorPriceHistoryModal = document.getElementById('competitorPriceHistoryModal');
+    const closeCphmModalBtn = document.getElementById('closeCphmModalBtn');
+    const cphmCloseBtn = document.getElementById('cphmCloseBtn');
+    const cphmRefreshBtn = document.getElementById('cphmRefreshBtn');
+
+    let activeHistoryPlatform = null;
+    let activeHistoryProductId = null;
+    let activeHistoryTitle = '';
+
+    window.openCompetitorPriceHistory = (platform, productId) => {
+        openCompetitorPriceHistoryModal(platform, productId);
+    };
+
+    async function openCompetitorPriceHistoryModal(platform, productId) {
+        if (!competitorPriceHistoryModal) return;
+
+        activeHistoryPlatform = platform;
+        activeHistoryProductId = productId;
+
+        competitorPriceHistoryModal.style.display = 'flex';
+
+        const isSnapp = platform === 'snapp';
+        const logo = document.getElementById('cphmPlatformLogo');
+        if (logo) logo.src = isSnapp ? 'assests/website-snap.png' : 'assests/store-okala.png';
+
+        const titleHeader = document.getElementById('cphmTitle');
+        if (titleHeader) titleHeader.textContent = `تاریخچه و نوسانات قیمت در ${isSnapp ? 'اسنپ اکسپرس' : 'اکالا (افق کوروش)'}`;
+
+        const platformBadge = document.getElementById('cphmPlatformBadge');
+        if (platformBadge) {
+            platformBadge.className = isSnapp ? 'card-badge badge-snapp' : 'card-badge badge-okala';
+            platformBadge.textContent = isSnapp ? 'اسنپ اکسپرس' : 'اکالا (افق کوروش)';
+        }
+
+        const codeBadge = document.getElementById('cphmCodeBadge');
+        if (codeBadge) codeBadge.textContent = `کد کالا: ${productId}`;
+
+        const timelineBody = document.getElementById('cphmTimelineBody');
+        if (timelineBody) {
+            timelineBody.innerHTML = `
+                <tr>
+                    <td colspan="7" style="text-align: center; color: var(--color-text-muted); padding: 2.5rem;">
+                        <div class="spinner" style="margin: 0 auto 0.75rem;"></div>
+                        <span>در حال بارگذاری سوابق قیمت...</span>
+                    </td>
+                </tr>
+            `;
+        }
+
+        try {
+            const res = await fetch(`api/index.php?route=competitor-price-history&platform=${platform}&product_id=${encodeURIComponent(productId)}`);
+            const json = await res.json();
+
+            if (json.status === 'success') {
+                const prod = json.product || {};
+                const stats = json.stats || {};
+                const history = json.history || [];
+
+                activeHistoryTitle = prod.title || '';
+
+                // Product Header
+                const imgEl = document.getElementById('cphmProductImage');
+                if (imgEl && prod.image_url) {
+                    imgEl.src = prod.image_url;
+                }
+                const prodTitleEl = document.getElementById('cphmProductTitle');
+                if (prodTitleEl) prodTitleEl.textContent = prod.title || 'بدون عنوان';
+
+                const brandBadge = document.getElementById('cphmBrandBadge');
+                if (brandBadge) brandBadge.textContent = `برند: ${prod.brand_name || 'عمومی'}`;
+
+                const curPriceEl = document.getElementById('cphmCurrentPrice');
+                if (curPriceEl) curPriceEl.textContent = formatPrice(stats.current_price);
+
+                const initPriceEl = document.getElementById('cphmInitialPrice');
+                if (initPriceEl) initPriceEl.textContent = formatPrice(stats.initial_price);
+
+                const trendBadge = document.getElementById('cphmTrendBadge');
+                if (trendBadge) {
+                    if (stats.overall_change_amount < 0) {
+                        trendBadge.className = 'cph-trend-badge trend-down';
+                        trendBadge.textContent = `🟢 ${Math.abs(stats.overall_change_pct).toLocaleString('fa-IR')}٪ کاهش قیمت`;
+                    } else if (stats.overall_change_amount > 0) {
+                        trendBadge.className = 'cph-trend-badge trend-up';
+                        trendBadge.textContent = `🔴 ${stats.overall_change_pct.toLocaleString('fa-IR')}٪ افزایش قیمت`;
+                    } else {
+                        trendBadge.className = 'cph-trend-badge trend-flat';
+                        trendBadge.textContent = `⚪ بدون تغییر قیمت`;
+                    }
+                }
+
+                // Stats KPIs
+                const minEl = document.getElementById('cphmMinPrice');
+                if (minEl) minEl.textContent = formatPrice(stats.min_price);
+
+                const maxEl = document.getElementById('cphmMaxPrice');
+                if (maxEl) maxEl.textContent = formatPrice(stats.max_price);
+
+                const avgEl = document.getElementById('cphmAvgPrice');
+                if (avgEl) avgEl.textContent = formatPrice(stats.avg_price);
+
+                const countEl = document.getElementById('cphmTotalPoints');
+                if (countEl) countEl.textContent = `${Number(stats.total_records || 0).toLocaleString('fa-IR')} بار`;
+
+                // Timeline Rows
+                if (timelineBody) {
+                    timelineBody.innerHTML = '';
+                    if (history.length === 0) {
+                        timelineBody.innerHTML = `
+                            <tr>
+                                <td colspan="7" style="text-align: center; color: var(--color-text-muted); padding: 2rem;">
+                                    هنوز سابقه قیمتی ثبت نشده است.
+                                </td>
+                            </tr>
+                        `;
+                    } else {
+                        history.forEach((h, idx) => {
+                            const tr = document.createElement('tr');
+                            let diffHtml = '<span class="diff-tag-flat">—</span>';
+                            let statusHtml = '<span class="diff-tag-flat">ثبت اولیه</span>';
+
+                            if (h.diff_amount > 0) {
+                                diffHtml = `<span class="diff-tag-up">+${Math.round(h.diff_amount / 10).toLocaleString('fa-IR')} تومان (+${h.diff_pct}٪)</span>`;
+                                statusHtml = `<span class="diff-tag-up">🔺 افزایش قیمت</span>`;
+                            } else if (h.diff_amount < 0) {
+                                diffHtml = `<span class="diff-tag-down">${Math.round(h.diff_amount / 10).toLocaleString('fa-IR')} تومان (${h.diff_pct}٪)</span>`;
+                                statusHtml = `<span class="diff-tag-down">🔻 کاهش قیمت</span>`;
+                            } else if (idx < history.length - 1) {
+                                diffHtml = `<span class="diff-tag-flat">بدون تغییر</span>`;
+                                statusHtml = `<span class="diff-tag-flat">تثبیت</span>`;
+                            }
+
+                            const discPct = h.discount_percentage > 0
+                                ? `<span class="discount-badge">${Number(h.discount_percentage).toLocaleString('fa-IR')}٪</span>`
+                                : '<span style="color: var(--color-text-muted);">۰٪</span>';
+
+                            tr.innerHTML = `
+                                <td>${Number(idx + 1).toLocaleString('fa-IR')}</td>
+                                <td style="direction: rtl; text-align: right; font-weight: 700; font-feature-settings: 'tnum';">${toJalaliDate(h.recorded_at, { withTime: true, withSeconds: true })}</td>
+                                <td style="color: var(--color-text-muted);">${formatPrice(h.price)}</td>
+                                <td style="font-weight: 800; color: ${isSnapp ? 'var(--c-lime)' : 'var(--color-okala)'};">${formatPrice(h.discounted_price)}</td>
+                                <td>${discPct}</td>
+                                <td>${diffHtml}</td>
+                                <td>${statusHtml}</td>
+                            `;
+                            timelineBody.appendChild(tr);
+                        });
+                    }
+                }
+            } else {
+                showToast(json.message || 'خطا در بارگذاری سوابق قیمت', 'error');
+            }
+        } catch (err) {
+            showToast('خطا در برقراری ارتباط با سرور', 'error');
+        }
+    }
+
+    if (closeCphmModalBtn) {
+        closeCphmModalBtn.addEventListener('click', () => {
+            if (competitorPriceHistoryModal) competitorPriceHistoryModal.style.display = 'none';
+        });
+    }
+
+    if (cphmCloseBtn) {
+        cphmCloseBtn.addEventListener('click', () => {
+            if (competitorPriceHistoryModal) competitorPriceHistoryModal.style.display = 'none';
+        });
+    }
+
+    if (competitorPriceHistoryModal) {
+        competitorPriceHistoryModal.addEventListener('click', (e) => {
+            if (e.target === competitorPriceHistoryModal) {
+                competitorPriceHistoryModal.style.display = 'none';
+            }
+        });
+    }
+
+    if (cphmRefreshBtn) {
+        cphmRefreshBtn.addEventListener('click', async () => {
+            if (!activeHistoryPlatform || !activeHistoryProductId) return;
+            cphmRefreshBtn.disabled = true;
+            cphmRefreshBtn.innerHTML = `<span>⏳</span> در حال استعلام زنده...`;
+            await refreshSingleCompetitorItem(activeHistoryPlatform, activeHistoryProductId, activeHistoryTitle);
+            await openCompetitorPriceHistoryModal(activeHistoryPlatform, activeHistoryProductId);
+            cphmRefreshBtn.disabled = false;
+            cphmRefreshBtn.innerHTML = `<img src="assests/update.png" alt="استعلام مجدد" class="btn-icon-img"> استعلام زنده و ثبت قیمت جدید`;
+        });
+    }
+
+    // ------------------------------------------
+    // DEDICATED LIVE SEARCH FORMS (IN-DRAWER)
+    // ------------------------------------------
     const snappSearchInput = document.getElementById('snappSearchInput');
     const snappSearchBtn = document.getElementById('snappSearchBtn');
     const snappGrid = document.getElementById('snappGrid');
-    const snappResultsCountBadge = document.getElementById('snappResultsCountBadge');
 
     if (snappSearchBtn) {
         snappSearchBtn.addEventListener('click', () => {
@@ -444,13 +1518,9 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
-    // ==========================================
-    // 5. PAGE: OKALA DEDICATED SEARCH
-    // ==========================================
     const okalaSearchInput = document.getElementById('okalaSearchInput');
     const okalaSearchBtn = document.getElementById('okalaSearchBtn');
     const okalaGrid = document.getElementById('okalaGrid');
-    const okalaResultsCountBadge = document.getElementById('okalaResultsCountBadge');
 
     if (okalaSearchBtn) {
         okalaSearchBtn.addEventListener('click', () => {
@@ -475,48 +1545,54 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
-    // Dedicated search runner for single platform (Snapp or Okala)
     async function executeDedicatedSearch(platform, query) {
         if (!query) return;
 
         const isSnapp = platform === 'snapp';
         const grid = isSnapp ? snappGrid : okalaGrid;
-        const badge = isSnapp ? snappResultsCountBadge : okalaResultsCountBadge;
         const platformTitle = isSnapp ? 'اسنپ اکسپرس' : 'اکالا';
         const endpoint = isSnapp ? 'snapp-search' : 'okala-search';
 
-        grid.innerHTML = `
-            <div class="state-loading" style="grid-column: 1 / -1;">
-                <div class="spinner"></div>
-                <p>در حال استعلام زنده قیمت‌ها از ${platformTitle}...</p>
-            </div>
-        `;
-        badge.textContent = 'در حال جستجو...';
+        if (grid) {
+            grid.style.display = 'grid';
+            grid.innerHTML = `
+                <div class="state-loading" style="grid-column: 1 / -1;">
+                    <div class="spinner"></div>
+                    <p>در حال استعلام زنده قیمت‌ها از ${platformTitle} و ذخیره در کاتالوگ پایگاه داده...</p>
+                </div>
+            `;
+        }
 
         try {
             const res = await fetch(`api/index.php?route=${endpoint}&query=${encodeURIComponent(query)}`);
             const json = await res.json();
 
             if (json.status === 'success' && Array.isArray(json.data) && json.data.length > 0) {
-                badge.textContent = `${json.data.length} کالا یافت شد`;
                 renderSinglePlatformGrid(grid, json.data, platform);
+                showToast(`${json.data.length} کالا از ${platformTitle} دریافت و در کاتالوگ ذخیره شد`, 'success');
+                // Reload catalog table in background
+                if (isSnapp) loadSnappCatalog();
+                else loadOkalaCatalog();
+                loadCompetitorHomeCounts();
             } else {
-                badge.textContent = '۰ کالا';
+                if (grid) {
+                    grid.innerHTML = `
+                        <div class="state-empty" style="grid-column: 1 / -1;">
+                            <span class="icon">🔍</span>
+                            <p>هیچ کالایی برای «${escapeHtml(query)}» در ${platformTitle} یافت نشد.</p>
+                        </div>
+                    `;
+                }
+            }
+        } catch (err) {
+            if (grid) {
                 grid.innerHTML = `
                     <div class="state-empty" style="grid-column: 1 / -1;">
-                        <span class="icon">🔍</span>
-                        <p>هیچ کالایی برای «${escapeHtml(query)}» در ${platformTitle} یافت نشد.</p>
+                        <span class="icon">⚠️</span>
+                        <p>خطا در برقراری ارتباط با ${platformTitle}</p>
                     </div>
                 `;
             }
-        } catch (err) {
-            badge.textContent = 'خطا';
-            grid.innerHTML = `
-                <div class="state-empty" style="grid-column: 1 / -1;">
-                    <span class="icon">⚠️</span>
-                    <p>خطا در برقراری ارتباط با ${platformTitle}</p>
-                </div>
-            `;
         }
     }
 
@@ -1308,7 +2384,10 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         // Updated At
-        if (cdmUpdatedAt) cdmUpdatedAt.textContent = compUpdatedAt || item.mapping_updated_at || 'همگام‌سازی اولیه';
+        if (cdmUpdatedAt) {
+            const rawDate = compUpdatedAt || item.mapping_updated_at;
+            cdmUpdatedAt.textContent = rawDate ? toJalaliDate(rawDate, { withTime: true }) : 'همگام‌سازی اولیه';
+        }
 
         // Show Modal with Animation
         competitorDetailModal.style.display = 'flex';
@@ -2031,8 +3110,22 @@ document.addEventListener('DOMContentLoaded', () => {
         matcherRunBtn.addEventListener('click', () => {
             const code = currentSelectedProduct ? currentSelectedProduct.my_product_code : null;
             const query = matcherSearchInput.value.trim();
-            runMatcherEvaluation(code, query);
+            runMatcherEvaluation(code, query, false);
             hideMatcherAutocomplete();
+        });
+    }
+
+    const matcherLiveBtn = document.getElementById('matcherLiveBtn');
+    if (matcherLiveBtn) {
+        matcherLiveBtn.addEventListener('click', () => {
+            const code = currentSelectedProduct ? currentSelectedProduct.my_product_code : null;
+            const query = matcherSearchInput.value.trim();
+            if (code || query) {
+                runMatcherEvaluation(code, query, true);
+                hideMatcherAutocomplete();
+            } else {
+                showToast('لطفا ابتدا یک کالا را انتخاب یا جستجو نمایید', 'warning');
+            }
         });
     }
 
@@ -2150,19 +3243,23 @@ document.addEventListener('DOMContentLoaded', () => {
         runMatcherEvaluation(prod.my_product_code, prod.product_name);
     }
 
-    async function runMatcherEvaluation(myProductCode, query) {
+    async function runMatcherEvaluation(myProductCode, query, forceLive = false) {
         if (!myProductCode && !query) return;
+
+        const loadingMsg = forceLive
+            ? 'در حال استعلام زنده و ارزیابی آنلاین در اسنپ و اکالا...'
+            : 'در حال ارزیابی فوق‌سریع در دیتابیس کالاها...';
 
         matcherSnappList.innerHTML = `
             <div class="state-loading">
                 <div class="spinner"></div>
-                <p>در حال ارزیابی کاندیداها و محاسبه امتیاز در اسنپ اکسپرس...</p>
+                <p>${loadingMsg}</p>
             </div>
         `;
         matcherOkalaList.innerHTML = `
             <div class="state-loading">
                 <div class="spinner"></div>
-                <p>در حال ارزیابی کاندیداها و محاسبه امتیاز در اکالا...</p>
+                <p>${loadingMsg}</p>
             </div>
         `;
         matcherSnappCount.textContent = 'در حال محاسبه امتیاز...';
@@ -2170,6 +3267,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
         try {
             const bodyPayload = myProductCode ? { my_product_code: myProductCode } : { query: query };
+            if (forceLive) {
+                bodyPayload.force_live = 1;
+            }
             const res = await fetch('api/index.php?route=match-product', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -2187,8 +3287,12 @@ document.addEventListener('DOMContentLoaded', () => {
                     mspOkalaMapped.textContent = result.internal_product.okala_product_code || '—';
                 }
 
-                matcherSnappCount.textContent = `${snappCandidates.length} کاندید ارزیابی شد`;
-                matcherOkalaCount.textContent = `${okalaCandidates.length} کاندید ارزیابی شد`;
+                const snappSrcLabel = result.sources?.snapp === 'database' ? '🗄️ دیتابیس' : '🌐 زنده';
+                const okalaSrcLabel = result.sources?.okala === 'database' ? '🗄️ دیتابیس' : '🌐 زنده';
+                const durText = result.duration_ms ? ` (${result.duration_ms}ms)` : '';
+
+                matcherSnappCount.textContent = `${snappCandidates.length} کاندید (${snappSrcLabel})${durText}`;
+                matcherOkalaCount.textContent = `${okalaCandidates.length} کاندید (${okalaSrcLabel})${durText}`;
 
                 renderMatcherCandidatesColumn(matcherSnappList, snappCandidates, 'snapp');
                 renderMatcherCandidatesColumn(matcherOkalaList, okalaCandidates, 'okala');
@@ -2232,9 +3336,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 ? `<span class="discount-badge">${cand.discount_percentage}٪ تخفیف</span>`
                 : '';
 
-            const stockText = cand.stock_count !== null
-                ? (cand.stock_count > 0 ? `موجودی: ${cand.stock_count}` : 'ناموجود')
-                : 'موجود';
+            const sourceBadge = (cand.source === 'database')
+                ? `<span style="font-size: 0.68rem; background: rgba(34, 197, 94, 0.15); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.3); border-radius: 4px; padding: 2px 6px; font-weight: 500;">🗄️ دیتابیس</span>`
+                : `<span style="font-size: 0.68rem; background: rgba(59, 130, 246, 0.15); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.3); border-radius: 4px; padding: 2px 6px; font-weight: 500;">🌐 زنده</span>`;
+
+            const vendorHtml = cand.vendor
+                ? `<div style="font-size: 0.74rem; color: var(--color-text-muted); margin-top: 0.25rem;">🏬 تامین‌کننده: ${escapeHtml(cand.vendor)}</div>`
+                : '';
 
             const imageHtml = cand.image
                 ? `<img src="${escapeHtml(cand.image)}" alt="${escapeHtml(cand.title || '')}" loading="lazy" onerror="this.onerror=null; this.parentElement.innerHTML='<span class=\'no-img\'>📦</span>';">`
@@ -2250,9 +3358,13 @@ document.addEventListener('DOMContentLoaded', () => {
                             <span class="match-badge ${badgeClass}">
                                 ${badgeIcon} ${score}٪ ${escapeHtml(cand.match_status_fa || '')}
                             </span>
-                            <span class="card-id-tag">کد: ${escapeHtml(cand.id || '—')}</span>
+                            <div style="display: flex; gap: 0.35rem; align-items: center;">
+                                ${sourceBadge}
+                                <span class="card-id-tag">کد: ${escapeHtml(cand.id || '—')}</span>
+                            </div>
                         </div>
                         <h4 class="card-title">${escapeHtml(cand.title || 'بدون عنوان')}</h4>
+                        ${vendorHtml}
                     </div>
                     
                     <div>
@@ -3012,7 +4124,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             <div class="ht-item">
                                 <div>
                                     <strong>${h.platform === 'snapp' ? 'اسنپ اکسپرس' : (h.platform === 'okala' ? 'اکالا' : 'شرکت ما')}</strong>
-                                    <span style="font-size: 0.75rem; color: var(--color-text-muted); margin-right: 0.4rem;">${h.created_at || '—'}</span>
+                                    <span style="font-size: 0.75rem; color: var(--color-text-muted); margin-right: 0.4rem; direction: rtl;">${toJalaliDate(h.created_at, { withTime: true })}</span>
                                 </div>
                                 <div style="font-weight: 800; direction: ltr;">
                                     ${formatPrice(h.competitor_discounted_price || h.competitor_price || h.company_price)}
@@ -3189,6 +4301,108 @@ document.addEventListener('DOMContentLoaded', () => {
                 showToast('خطا در اجرای شبیه‌سازی', 'error');
             }
         }
+    }
+
+    // ==========================================
+    // JALALI (SHAMSI) DATE UTILITIES
+    // ==========================================
+    const PERSIAN_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
+
+    function toPersianDigits(str) {
+        if (str === null || str === undefined) return '';
+        return String(str).replace(/[0-9]/g, d => PERSIAN_DIGITS[d]);
+    }
+
+    function parseDateTime(val) {
+        if (!val) return null;
+        if (val instanceof Date) return isNaN(val.getTime()) ? null : val;
+        if (typeof val === 'number') {
+            const d = new Date(val);
+            return isNaN(d.getTime()) ? null : d;
+        }
+        const str = String(val).trim();
+        // Match MySQL format: YYYY-MM-DD HH:mm:ss or YYYY-MM-DD
+        const parts = str.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?/);
+        if (parts) {
+            const [, y, m, d, h = 0, min = 0, s = 0] = parts;
+            return new Date(Number(y), Number(m) - 1, Number(d), Number(h), Number(min), Number(s));
+        }
+        const parsed = new Date(str);
+        return isNaN(parsed.getTime()) ? null : parsed;
+    }
+
+    function toJalaliDate(dateInput, opts = {}) {
+        if (!dateInput) return '—';
+        const str = String(dateInput).trim();
+        if (str === '' || str === 'null' || str === 'undefined' || str === '0000-00-00 00:00:00' || str === '—') {
+            return '—';
+        }
+
+        // If input is already in Jalali/Solar format (e.g. from ERP: 1403/05/10 or 1405/06/14)
+        if (/^(13|14)\d{2}[\/\-]/.test(str)) {
+            return toPersianDigits(str);
+        }
+
+        const d = parseDateTime(dateInput);
+        if (!d) return escapeHtml(str);
+
+        const withTime = opts.withTime !== false;
+        const withSeconds = opts.withSeconds === true;
+
+        try {
+            const formatOptions = {
+                calendar: 'persian',
+                numberingSystem: 'persian',
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+                ...(withTime ? {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    ...(withSeconds ? { second: '2-digit' } : {}),
+                    hour12: false
+                } : {})
+            };
+            const formatter = new Intl.DateTimeFormat('fa-IR-u-ca-persian', formatOptions);
+            return formatter.format(d);
+        } catch (e) {
+            return toPersianDigits(str);
+        }
+    }
+
+    function toJalaliRelative(dateInput) {
+        if (!dateInput) return '—';
+        const d = parseDateTime(dateInput);
+        if (!d) return toJalaliDate(dateInput);
+
+        const now = new Date();
+        const diffMs = now.getTime() - d.getTime();
+        const diffSec = Math.floor(diffMs / 1000);
+
+        if (diffSec < 0) {
+            return toJalaliDate(d, { withTime: true });
+        }
+        if (diffSec < 45) {
+            return 'هم‌اکنون';
+        }
+        if (diffSec < 3600) {
+            const mins = Math.max(1, Math.round(diffSec / 60));
+            return `${mins.toLocaleString('fa-IR')} دقیقه پیش`;
+        }
+        if (diffSec < 86400) {
+            const hours = Math.round(diffSec / 3600);
+            return `${hours.toLocaleString('fa-IR')} ساعت پیش`;
+        }
+        if (diffSec < 172800) {
+            const fullStr = toJalaliDate(d, { withTime: true });
+            const timePart = fullStr.includes(',') ? fullStr.split(',')[1].trim() : '';
+            return timePart ? `دیروز ساعت ${timePart}` : 'دیروز';
+        }
+        if (diffSec < 604800) {
+            const days = Math.round(diffSec / 86400);
+            return `${days.toLocaleString('fa-IR')} روز پیش`;
+        }
+        return toJalaliDate(d, { withTime: true });
     }
 
     // ==========================================
