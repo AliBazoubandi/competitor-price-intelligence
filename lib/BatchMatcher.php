@@ -531,29 +531,53 @@ class BatchMatcher
 
             $searchTerm = Matcher::generateSearchQuery($name, $brand);
 
-            // 1. Search & Evaluate Snapp if unmapped
+            // 1. Search & Evaluate Snapp if unmapped (Database-First)
             $bestSnapp = null;
-            $rawSnapp = [];
             if (empty($prod['snap_product_code'])) {
-                try {
-                    $rawSnapp = $snappClient->search($searchTerm, null, null, 10);
-                    $snappCandidates = Matcher::evaluateCandidates($prod, $rawSnapp);
+                $dbSnapp = $dataStore->searchCompetitorCandidates('snapp', $name, $brand, 30);
+                if (!empty($dbSnapp)) {
+                    $snappCandidates = Matcher::evaluateCandidates($prod, $dbSnapp);
                     $bestSnapp = !empty($snappCandidates) ? $snappCandidates[0] : null;
-                } catch (Throwable $e) {
-                    error_log("AutoMatch Snapp Error: " . $e->getMessage());
+                }
+
+                // If DB had no good match, fallback to live API
+                if (!$bestSnapp || ($bestSnapp['match_score'] ?? 0) < self::REVIEW_THRESHOLD) {
+                    try {
+                        $rawSnapp = $snappClient->search($searchTerm, null, null, 10);
+                        if (!empty($rawSnapp)) {
+                            $liveSnappCandidates = Matcher::evaluateCandidates($prod, $rawSnapp);
+                            if (!empty($liveSnappCandidates)) {
+                                $bestSnapp = $liveSnappCandidates[0];
+                            }
+                        }
+                    } catch (Throwable $e) {
+                        error_log("AutoMatch Live Snapp Error: " . $e->getMessage());
+                    }
                 }
             }
 
-            // 2. Search & Evaluate Okala if unmapped
+            // 2. Search & Evaluate Okala if unmapped (Database-First)
             $bestOkala = null;
-            $rawOkala = [];
             if (empty($prod['okala_product_code'])) {
-                try {
-                    $rawOkala = $okalaClient->search($searchTerm, 10);
-                    $okalaCandidates = Matcher::evaluateCandidates($prod, $rawOkala);
+                $dbOkala = $dataStore->searchCompetitorCandidates('okala', $name, $brand, 30);
+                if (!empty($dbOkala)) {
+                    $okalaCandidates = Matcher::evaluateCandidates($prod, $dbOkala);
                     $bestOkala = !empty($okalaCandidates) ? $okalaCandidates[0] : null;
-                } catch (Throwable $e) {
-                    error_log("AutoMatch Okala Error: " . $e->getMessage());
+                }
+
+                // If DB had no good match, fallback to live API
+                if (!$bestOkala || ($bestOkala['match_score'] ?? 0) < self::REVIEW_THRESHOLD) {
+                    try {
+                        $rawOkala = $okalaClient->search($searchTerm, 10);
+                        if (!empty($rawOkala)) {
+                            $liveOkalaCandidates = Matcher::evaluateCandidates($prod, $rawOkala);
+                            if (!empty($liveOkalaCandidates)) {
+                                $bestOkala = $liveOkalaCandidates[0];
+                            }
+                        }
+                    } catch (Throwable $e) {
+                        error_log("AutoMatch Live Okala Error: " . $e->getMessage());
+                    }
                 }
             }
 

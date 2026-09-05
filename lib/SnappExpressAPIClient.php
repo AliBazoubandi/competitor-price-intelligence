@@ -12,15 +12,22 @@ require_once __DIR__ . '/EnvLoader.php';
 class SnappExpressAPIClient extends BaseApiClient
 {
     /**
-     * Fallback city coordinates (lat, long)
+     * Supported cities and geo-clusters across Iran
      */
-    private const FALLBACK_CITIES = [
-        'Tehran'   => ['lat' => 35.699700, 'lng' => 51.338100],
-        'Mashhad'  => ['lat' => 36.297000, 'lng' => 59.606000],
-        'Isfahan'  => ['lat' => 32.654400, 'lng' => 51.667900],
-        'Shiraz'   => ['lat' => 29.591800, 'lng' => 52.583700],
-        'Tabriz'   => ['lat' => 38.080000, 'lng' => 46.291900],
-        'Nishabur' => ['lat' => 36.219112, 'lng' => 58.791851],
+    public const CITIES = [
+        'Tehran'         => ['name' => 'تهران (مرکز)', 'lat' => 35.7150, 'lng' => 51.4050],
+        'Tehran_West'    => ['name' => 'تهران (غرب/صادقیه)', 'lat' => 35.7202, 'lng' => 51.3411],
+        'Tehran_East'    => ['name' => 'تهران (شرق/تهرانپارس)', 'lat' => 35.7291, 'lng' => 51.5284],
+        'Mashhad'        => ['name' => 'مشهد (مرکز/احمدآباد)', 'lat' => 36.2970, 'lng' => 59.6060],
+        'Mashhad_West'   => ['name' => 'مشهد (غرب/وکیل‌آباد)', 'lat' => 36.3350, 'lng' => 59.5100],
+        'Isfahan'        => ['name' => 'اصفهان', 'lat' => 32.6544, 'lng' => 51.6679],
+        'Shiraz'         => ['name' => 'شیراز', 'lat' => 29.5918, 'lng' => 52.5837],
+        'Tabriz'         => ['name' => 'تبریز', 'lat' => 38.0800, 'lng' => 46.2919],
+        'Karaj'          => ['name' => 'کرج', 'lat' => 35.8327, 'lng' => 50.9916],
+        'Ahvaz'          => ['name' => 'اهواز', 'lat' => 31.3203, 'lng' => 48.6693],
+        'Qom'            => ['name' => 'قم', 'lat' => 34.6401, 'lng' => 50.8764],
+        'Rasht'          => ['name' => 'رشت', 'lat' => 37.2808, 'lng' => 49.5832],
+        'Nishabur'       => ['name' => 'نیشابور', 'lat' => 36.219112, 'lng' => 58.791851],
     ];
 
     public function __construct(?string $baseUrl = null)
@@ -38,7 +45,7 @@ class SnappExpressAPIClient extends BaseApiClient
      * @param int $limit Max items to return
      * @return array<int, array<string, mixed>> Normalized products
      */
-    public function search(string $term, ?float $customLat = null, ?float $customLng = null, int $limit = 10): array
+    public function search(string $term, ?float $customLat = null, ?float $customLng = null, int $limit = 40): array
     {
         $term = trim($term);
         if ($term === '') {
@@ -48,27 +55,81 @@ class SnappExpressAPIClient extends BaseApiClient
         // Build list of coordinates to attempt
         $coordsList = [];
         if ($customLat !== null && $customLng !== null) {
-            $coordsList[] = ['lat' => $customLat, 'lng' => $customLng];
+            $coordsList[] = ['lat' => $customLat, 'lng' => $customLng, 'name' => 'سفارشی'];
         }
-        foreach (self::FALLBACK_CITIES as $cityCoords) {
-            $coordsList[] = $cityCoords;
+        foreach (self::CITIES as $c) {
+            $coordsList[] = $c;
         }
 
         foreach ($coordsList as $coord) {
-            // 1. Try Primary Endpoint: /mobile/v3/search
             $primaryResults = $this->queryPrimaryEndpoint($term, $coord['lat'], $coord['lng'], $limit);
             if (!empty($primaryResults)) {
+                foreach ($primaryResults as &$it) {
+                    $it['city'] = $coord['name'] ?? 'عمومی';
+                }
                 return $primaryResults;
             }
 
-            // 2. Try Fallback Endpoint: /mobile/v3/product-vendors/search
             $fallbackResults = $this->queryFallbackEndpoint($term, $coord['lat'], $coord['lng'], $limit);
             if (!empty($fallbackResults)) {
+                foreach ($fallbackResults as &$it) {
+                    $it['city'] = $coord['name'] ?? 'عمومی';
+                }
                 return $fallbackResults;
             }
         }
 
         return [];
+    }
+
+    /**
+     * Search in a specific city/region
+     *
+     * @param string $term
+     * @param string $cityKey
+     * @param int $limit
+     * @return array<int, array<string, mixed>>
+     */
+    public function searchCity(string $term, string $cityKey = 'Tehran', int $limit = 40): array
+    {
+        $city = self::CITIES[$cityKey] ?? self::CITIES['Tehran'];
+        $res = $this->queryPrimaryEndpoint($term, $city['lat'], $city['lng'], $limit);
+        if (empty($res)) {
+            $res = $this->queryFallbackEndpoint($term, $city['lat'], $city['lng'], $limit);
+        }
+        foreach ($res as &$item) {
+            $item['city'] = $city['name'];
+        }
+        return $res;
+    }
+
+    /**
+     * Search across multiple cities and aggregate unique products
+     *
+     * @param string $term
+     * @param array<string> $cityKeys
+     * @param int $limitPerCity
+     * @return array<int, array<string, mixed>>
+     */
+    public function searchMultiCities(string $term, array $cityKeys = [], int $limitPerCity = 35): array
+    {
+        $keys = !empty($cityKeys) ? $cityKeys : array_keys(self::CITIES);
+        $aggregated = [];
+        $seenIds = [];
+
+        foreach ($keys as $k) {
+            if (!isset(self::CITIES[$k])) continue;
+            $items = $this->searchCity($term, $k, $limitPerCity);
+            foreach ($items as $it) {
+                $id = (string) ($it['id'] ?? '');
+                if ($id !== '' && !isset($seenIds[$id])) {
+                    $seenIds[$id] = true;
+                    $aggregated[] = $it;
+                }
+            }
+        }
+
+        return $aggregated;
     }
 
     /**
@@ -79,7 +140,7 @@ class SnappExpressAPIClient extends BaseApiClient
         $params = [
             'query' => $term,
             'page'  => 0,
-            'size'  => min($limit, 10),
+            'size'  => min($limit, 50),
             'lat'   => $lat,
             'long'  => $lng,
         ];
@@ -102,7 +163,7 @@ class SnappExpressAPIClient extends BaseApiClient
         $params = [
             'query'      => $term,
             'page'       => 0,
-            'size'       => min($limit, 10),
+            'size'       => min($limit, 50),
             'new_search' => 1,
             'superType'  => 4,
             'lat'        => $lat,

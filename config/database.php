@@ -124,9 +124,64 @@ function init_database_schema(mysqli $conn): void
         INDEX idx_platform (platform)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;";
 
+    // 4. Table competitor_products (Stored Catalog of Competitor Products)
+    $queryCompetitorProducts = "CREATE TABLE IF NOT EXISTS competitor_products (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        platform ENUM('snapp', 'okala') NOT NULL,
+        platform_product_id VARCHAR(64) NOT NULL,
+        title VARCHAR(512) NOT NULL,
+        brand_name VARCHAR(255) NULL,
+        category_name VARCHAR(255) NULL,
+        price DOUBLE NOT NULL DEFAULT 0,
+        discounted_price DOUBLE NOT NULL DEFAULT 0,
+        discount_percentage INT NOT NULL DEFAULT 0,
+        stock_count INT NULL DEFAULT NULL,
+        image_url VARCHAR(1024) NULL,
+        vendor_name VARCHAR(255) NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY idx_plat_prod (platform, platform_product_id),
+        INDEX idx_plat_updated (platform, updated_at),
+        INDEX idx_plat_title (platform, title(191)),
+        INDEX idx_plat_brand (platform, brand_name)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;";
+
+    // 5. Table competitor_price_history (Standalone Price Fluctuations Log)
+    $queryCompetitorPriceHistory = "CREATE TABLE IF NOT EXISTS competitor_price_history (
+        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        platform ENUM('snapp', 'okala') NOT NULL,
+        platform_product_id VARCHAR(64) NOT NULL,
+        price DOUBLE NOT NULL DEFAULT 0,
+        discounted_price DOUBLE NOT NULL DEFAULT 0,
+        discount_percentage INT NOT NULL DEFAULT 0,
+        recorded_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_comp_hist (platform, platform_product_id, recorded_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;";
+
+    // 6. Table competitor_sync_logs (Automated Cron Synchronization Logs)
+    $queryCompetitorSyncLogs = "CREATE TABLE IF NOT EXISTS competitor_sync_logs (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        started_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        completed_at DATETIME NULL,
+        target ENUM('all', 'snapp', 'okala') NOT NULL DEFAULT 'all',
+        status ENUM('running', 'success', 'failed') NOT NULL DEFAULT 'running',
+        cities_processed VARCHAR(512) NULL,
+        total_fetched INT NOT NULL DEFAULT 0,
+        new_inserted INT NOT NULL DEFAULT 0,
+        items_updated INT NOT NULL DEFAULT 0,
+        price_changes_logged INT NOT NULL DEFAULT 0,
+        duration_seconds INT NOT NULL DEFAULT 0,
+        details TEXT NULL,
+        INDEX idx_sync_started (started_at),
+        INDEX idx_sync_status (status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;";
+
     $conn->query($queryProductMapping);
     $conn->query($queryVaranegar);
     $conn->query($queryPriceHistory);
+    $conn->query($queryCompetitorProducts);
+    $conn->query($queryCompetitorPriceHistory);
+    $conn->query($queryCompetitorSyncLogs);
 
     // Ensure buy_price column exists in varanegar table
     $buyColCheck = $conn->query("SHOW COLUMNS FROM `varanegar` LIKE 'buy_price'");
@@ -138,5 +193,11 @@ function init_database_schema(mysqli $conn): void
     $colCheck = $conn->query("SHOW COLUMNS FROM `matcher_price_history` LIKE 'competitor_image'");
     if ($colCheck && $colCheck->num_rows === 0) {
         $conn->query("ALTER TABLE `matcher_price_history` ADD COLUMN `competitor_image` VARCHAR(1024) NULL AFTER `category`");
+    }
+
+    // Ensure city column exists in competitor_products table
+    $cityColCheck = $conn->query("SHOW COLUMNS FROM `competitor_products` LIKE 'city'");
+    if ($cityColCheck && $cityColCheck->num_rows === 0) {
+        $conn->query("ALTER TABLE `competitor_products` ADD COLUMN `city` VARCHAR(100) NULL DEFAULT 'عمومی' AFTER `vendor_name`");
     }
 }
