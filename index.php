@@ -28,6 +28,9 @@
                     <span class="status-dot"></span>
                     <span id="statusText">در حال بررسی اتصال...</span>
                 </div>
+                <button class="btn btn-secondary" id="btnOpenShopsConfigModal" title="مدیریت شعب، فروشگاه‌ها و مختصات جغرافیایی رقبا (اسنپ و اکالا)">
+                    <span style="font-size: 1.1rem; line-height: 1;">📍</span> شعب و مختصات رقبا
+                </button>
                 <button class="btn btn-secondary" id="syncErpBtn" title="همگام‌سازی کاتالوگ و قیمت‌های داخلی از SQL Server ERP">
                     <img src="assests/update.png" alt="همگام‌سازی" class="btn-icon-img"> همگام‌سازی با ERP
                 </button>
@@ -2096,6 +2099,149 @@
                     <button class="btn btn-primary" id="cphmRefreshBtn">
                         <img src="assests/update.png" alt="استعلام مجدد" class="btn-icon-img"> استعلام زنده و ثبت قیمت جدید
                     </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Competitor Shops & Coordinates Configuration Modal -->
+        <div class="modal-overlay" id="competitorShopsModal" style="display: none;">
+            <div class="modal-card shops-modal-card">
+                <div class="modal-header">
+                    <div class="modal-header-brand">
+                        <span class="shops-modal-icon">📍</span>
+                        <div>
+                            <h3 class="modal-title">تنظیمات و مدیریت شعب و مختصات رقبا</h3>
+                            <span class="cdm-platform-subtitle">پیکربندی داینامیک شعب اسنپ اکسپرس (مختصات جغرافیایی) و اکالا (شناسه Store ID) جهت استعلام و تطبیق قیمت</span>
+                        </div>
+                    </div>
+                    <button class="modal-close-btn" id="closeShopsModalBtn" title="بستن">✕</button>
+                </div>
+
+                <div class="modal-body shops-modal-body">
+                    <!-- Top Toolbar with tabs, search, and add button -->
+                    <div class="shops-toolbar">
+                        <div class="shops-tabs">
+                            <button class="shops-tab-btn active" data-tab-platform="all" id="tabShopsAll">
+                                همه شعب <span class="tab-count" id="countShopsAll">۰</span>
+                            </button>
+                            <button class="shops-tab-btn" data-tab-platform="snapp" id="tabShopsSnapp">
+                                🛵 اسنپ اکسپرس <span class="tab-count" id="countShopsSnapp">۰</span>
+                            </button>
+                            <button class="shops-tab-btn" data-tab-platform="okala" id="tabShopsOkala">
+                                🛒 اکالا <span class="tab-count" id="countShopsOkala">۰</span>
+                            </button>
+                        </div>
+                        <div class="shops-actions-row">
+                            <input type="text" id="shopsSearchInput" class="shops-search-input" placeholder="🔍 جستجو در نام شعبه، شهر، مختصات یا کد فروشگاه...">
+                            <button class="btn btn-primary" id="btnToggleAddShopForm">
+                                <span>➕</span> افزودن شعبه جدید
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Slide-down Add/Edit Form Panel -->
+                    <div class="shop-form-card" id="shopFormCard" style="display: none;">
+                        <div class="shop-form-header">
+                            <h4 id="shopFormTitle">➕ ثبت شعبه یا فروشگاه جدید</h4>
+                            <button type="button" class="shop-form-close" id="btnCancelShopForm">✕ بستن فرم</button>
+                        </div>
+                        <form id="competitorShopForm" class="shop-form-grid">
+                            <input type="hidden" id="shopFormId" value="">
+                            
+                            <div class="form-group form-col-platform">
+                                <label class="form-label">پلتفرم رقیب: <span class="req-star">*</span></label>
+                                <div class="platform-segmented-picker">
+                                    <label class="platform-radio-label radio-snapp">
+                                        <input type="radio" name="shopPlatform" value="snapp" checked id="radioPlatformSnapp">
+                                        <span class="radio-custom-box">🛵 اسنپ اکسپرس (مختصات جغرافیایی)</span>
+                                    </label>
+                                    <label class="platform-radio-label radio-okala">
+                                        <input type="radio" name="shopPlatform" value="okala" id="radioPlatformOkala">
+                                        <span class="radio-custom-box">🛒 اکالا (شناسه Store ID)</span>
+                                    </label>
+                                </div>
+                            </div>
+
+                            <div class="form-group">
+                                <label class="form-label" for="shopFormName">نام شعبه / فروشگاه: <span class="req-star">*</span></label>
+                                <input type="text" id="shopFormName" class="form-input" placeholder="مثال: تهران (سعادت‌آباد) یا هایپرفامیلی" required>
+                            </div>
+
+                            <div class="form-group">
+                                <label class="form-label" for="shopFormCity">شهر: <span class="req-star">*</span></label>
+                                <input type="text" id="shopFormCity" class="form-input" placeholder="مثال: تهران، مشهد، اصفهان..." required>
+                            </div>
+
+                            <!-- Snapp Coordinates Fields -->
+                            <div class="form-group form-col-coords" id="snappCoordsGroup">
+                                <div class="coords-row">
+                                    <div class="coord-field">
+                                        <label class="form-label" for="shopFormLat">عرض جغرافیایی (Latitude): <span class="req-star">*</span></label>
+                                        <input type="number" step="0.0000001" id="shopFormLat" class="form-input" placeholder="مثال: 35.7891000">
+                                    </div>
+                                    <div class="coord-field">
+                                        <label class="form-label" for="shopFormLng">طول جغرافیایی (Longitude): <span class="req-star">*</span></label>
+                                        <input type="number" step="0.0000001" id="shopFormLng" class="form-input" placeholder="مثال: 51.3712000">
+                                    </div>
+                                </div>
+                                <span class="form-hint">💡 برای یافتن مختصات هر شعبه در نقشه نشان، بلد یا گوگل‌مپ، روی موقعیت کلیک کرده و طول و عرض را کپی فرمایید.</span>
+                            </div>
+
+                            <!-- Okala Store ID Field -->
+                            <div class="form-group form-col-storeid" id="okalaStoreGroup" style="display: none;">
+                                <label class="form-label" for="shopFormStoreId">شناسه فروشگاه در اکالا (Store ID): <span class="req-star">*</span></label>
+                                <input type="text" id="shopFormStoreId" class="form-input" placeholder="مثال: 1983 یا 10241">
+                                <span class="form-hint">💡 این شناسه کد عددی فروشگاه یا هایپرمارکت در شبکه اکالا است.</span>
+                            </div>
+
+                            <div class="form-group form-col-status">
+                                <label class="form-toggle-label">
+                                    <input type="checkbox" id="shopFormActive" checked class="form-checkbox">
+                                    <span>فعال در فرآیند استعلام و جستجوی قیمت</span>
+                                </label>
+                            </div>
+
+                            <div class="form-actions-row">
+                                <button type="submit" class="btn btn-primary" id="btnSaveShop">
+                                    💾 ذخیره اطلاعات شعبه
+                                </button>
+                                <button type="button" class="btn btn-secondary" id="btnResetShopForm">
+                                    انصراف
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+
+                    <!-- Shops Table List -->
+                    <div class="table-responsive shops-table-container">
+                        <table class="custom-table shops-table" id="competitorShopsTable">
+                            <thead>
+                                <tr>
+                                    <th style="width: 45px;">#</th>
+                                    <th style="width: 140px;">پلتفرم</th>
+                                    <th>نام شعبه / فروشگاه</th>
+                                    <th style="width: 110px;">شهر</th>
+                                    <th>مختصات جغرافیایی / کد فروشگاه</th>
+                                    <th style="width: 110px; text-align: center;">وضعیت</th>
+                                    <th style="width: 130px; text-align: center;">عملیات</th>
+                                </tr>
+                            </thead>
+                            <tbody id="competitorShopsTbody">
+                                <tr>
+                                    <td colspan="7" class="shops-loading-cell">
+                                        در حال دریافت لیست شعب...
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="modal-footer shops-modal-footer">
+                    <div class="shops-footer-meta" id="shopsSummaryText">
+                        مجموع: ۰ شعبه
+                    </div>
+                    <button class="btn btn-secondary" id="btnCloseShopsFooter">بستن پنجره</button>
                 </div>
             </div>
         </div>

@@ -1524,4 +1524,229 @@ class DataStore
 
         return $candidates;
     }
+
+    /**
+     * Get competitor shops (all or filtered by platform, active state)
+     *
+     * @param string|null $platform 'snapp' | 'okala' | null
+     * @param bool $onlyActive
+     * @return array<int, array<string, mixed>>
+     */
+    public function getCompetitorShops(?string $platform = null, bool $onlyActive = false): array
+    {
+        if (!$this->isHealthy()) {
+            return [];
+        }
+
+        $sql = "SELECT id, platform, name, city, latitude, longitude, store_id, is_active, created_at, updated_at
+                FROM competitor_shops WHERE 1=1";
+        $types = "";
+        $params = [];
+
+        if ($platform !== null && in_array($platform, ['snapp', 'okala'], true)) {
+            $sql .= " AND platform = ?";
+            $types .= "s";
+            $params[] = $platform;
+        }
+
+        if ($onlyActive) {
+            $sql .= " AND is_active = 1";
+        }
+
+        $sql .= " ORDER BY platform ASC, city ASC, id ASC";
+
+        $stmt = $this->conn->prepare($sql);
+        if (!$stmt) {
+            return [];
+        }
+
+        if (!empty($params)) {
+            $stmt->bind_param($types, ...$params);
+        }
+
+        $stmt->execute();
+        $res = $stmt->get_result();
+        $shops = [];
+        while ($row = $res->fetch_assoc()) {
+            $shops[] = [
+                'id'         => (int) $row['id'],
+                'platform'   => (string) $row['platform'],
+                'name'       => (string) $row['name'],
+                'city'       => (string) $row['city'],
+                'latitude'   => $row['latitude'] !== null ? (float) $row['latitude'] : null,
+                'longitude'  => $row['longitude'] !== null ? (float) $row['longitude'] : null,
+                'store_id'   => $row['store_id'] !== null ? (string) $row['store_id'] : null,
+                'is_active'  => (int) $row['is_active'] === 1,
+                'created_at' => (string) $row['created_at'],
+                'updated_at' => (string) $row['updated_at'],
+            ];
+        }
+        $stmt->close();
+
+        return $shops;
+    }
+
+    /**
+     * Get a competitor shop by ID
+     */
+    public function getCompetitorShopById(int $id): ?array
+    {
+        if (!$this->isHealthy() || $id <= 0) {
+            return null;
+        }
+
+        $stmt = $this->conn->prepare("SELECT id, platform, name, city, latitude, longitude, store_id, is_active, created_at, updated_at FROM competitor_shops WHERE id = ?");
+        if (!$stmt) {
+            return null;
+        }
+
+        $stmt->bind_param('i', $id);
+        $stmt->execute();
+        $res = $stmt->get_result();
+        $row = $res->fetch_assoc();
+        $stmt->close();
+
+        if (!$row) {
+            return null;
+        }
+
+        return [
+            'id'         => (int) $row['id'],
+            'platform'   => (string) $row['platform'],
+            'name'       => (string) $row['name'],
+            'city'       => (string) $row['city'],
+            'latitude'   => $row['latitude'] !== null ? (float) $row['latitude'] : null,
+            'longitude'  => $row['longitude'] !== null ? (float) $row['longitude'] : null,
+            'store_id'   => $row['store_id'] !== null ? (string) $row['store_id'] : null,
+            'is_active'  => (int) $row['is_active'] === 1,
+            'created_at' => (string) $row['created_at'],
+            'updated_at' => (string) $row['updated_at'],
+        ];
+    }
+
+    /**
+     * Add a new competitor shop/coordinate
+     */
+    public function addCompetitorShop(array $data): int
+    {
+        if (!$this->isHealthy()) {
+            return 0;
+        }
+
+        $platform = (string) ($data['platform'] ?? 'snapp');
+        $platform = ($platform === 'okala') ? 'okala' : 'snapp';
+        $name = trim((string) ($data['name'] ?? ''));
+        $city = trim((string) ($data['city'] ?? 'عمومی'));
+        if ($city === '') $city = 'عمومی';
+
+        $latitude = isset($data['latitude']) && $data['latitude'] !== '' ? (float) $data['latitude'] : null;
+        $longitude = isset($data['longitude']) && $data['longitude'] !== '' ? (float) $data['longitude'] : null;
+        $storeId = isset($data['store_id']) && trim((string) $data['store_id']) !== '' ? trim((string) $data['store_id']) : null;
+        $isActive = isset($data['is_active']) ? ((bool) $data['is_active'] ? 1 : 0) : 1;
+
+        if ($name === '') {
+            return 0;
+        }
+
+        $stmt = $this->conn->prepare("INSERT INTO competitor_shops (platform, name, city, latitude, longitude, store_id, is_active) VALUES (?, ?, ?, ?, ?, ?, ?)");
+        if (!$stmt) {
+            return 0;
+        }
+
+        $stmt->bind_param('sssddsi', $platform, $name, $city, $latitude, $longitude, $storeId, $isActive);
+        $res = $stmt->execute();
+        $newId = $res ? (int) $this->conn->insert_id : 0;
+        $stmt->close();
+
+        return $newId;
+    }
+
+    /**
+     * Update an existing competitor shop
+     */
+    public function updateCompetitorShop(int $id, array $data): bool
+    {
+        if (!$this->isHealthy() || $id <= 0) {
+            return false;
+        }
+
+        $existing = $this->getCompetitorShopById($id);
+        if (!$existing) {
+            return false;
+        }
+
+        $platform = isset($data['platform']) ? (($data['platform'] === 'okala') ? 'okala' : 'snapp') : $existing['platform'];
+        $name = isset($data['name']) ? trim((string) $data['name']) : $existing['name'];
+        $city = isset($data['city']) ? trim((string) $data['city']) : $existing['city'];
+        if ($city === '') $city = 'عمومی';
+
+        $latitude = array_key_exists('latitude', $data)
+            ? ($data['latitude'] !== null && $data['latitude'] !== '' ? (float) $data['latitude'] : null)
+            : $existing['latitude'];
+
+        $longitude = array_key_exists('longitude', $data)
+            ? ($data['longitude'] !== null && $data['longitude'] !== '' ? (float) $data['longitude'] : null)
+            : $existing['longitude'];
+
+        $storeId = array_key_exists('store_id', $data)
+            ? ($data['store_id'] !== null && trim((string) $data['store_id']) !== '' ? trim((string) $data['store_id']) : null)
+            : $existing['store_id'];
+
+        $isActive = array_key_exists('is_active', $data)
+            ? ((bool) $data['is_active'] ? 1 : 0)
+            : ($existing['is_active'] ? 1 : 0);
+
+        $stmt = $this->conn->prepare("UPDATE competitor_shops SET platform = ?, name = ?, city = ?, latitude = ?, longitude = ?, store_id = ?, is_active = ? WHERE id = ?");
+        if (!$stmt) {
+            return false;
+        }
+
+        $stmt->bind_param('sssddsii', $platform, $name, $city, $latitude, $longitude, $storeId, $isActive, $id);
+        $res = $stmt->execute();
+        $stmt->close();
+
+        return $res;
+    }
+
+    /**
+     * Delete a competitor shop by ID
+     */
+    public function deleteCompetitorShop(int $id): bool
+    {
+        if (!$this->isHealthy() || $id <= 0) {
+            return false;
+        }
+
+        $stmt = $this->conn->prepare("DELETE FROM competitor_shops WHERE id = ?");
+        if (!$stmt) {
+            return false;
+        }
+
+        $stmt->bind_param('i', $id);
+        $res = $stmt->execute();
+        $stmt->close();
+
+        return $res;
+    }
+
+    /**
+     * Toggle a competitor shop's active status
+     */
+    public function toggleCompetitorShop(int $id): bool
+    {
+        if (!$this->isHealthy() || $id <= 0) {
+            return false;
+        }
+
+        $stmt = $this->conn->prepare("UPDATE competitor_shops SET is_active = 1 - is_active WHERE id = ?");
+        if (!$stmt) {
+            return false;
+        }
+
+        $stmt->bind_param('i', $id);
+        $res = $stmt->execute();
+        $stmt->close();
+
+        return $res;
+    }
 }

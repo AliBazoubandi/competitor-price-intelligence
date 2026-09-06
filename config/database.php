@@ -176,12 +176,29 @@ function init_database_schema(mysqli $conn): void
         INDEX idx_sync_status (status)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;";
 
+    // 7. Table competitor_shops (Dynamic Competitor Branches & Coordinates)
+    $queryCompetitorShops = "CREATE TABLE IF NOT EXISTS competitor_shops (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        platform ENUM('snapp', 'okala') NOT NULL,
+        name VARCHAR(255) NOT NULL,
+        city VARCHAR(100) NOT NULL DEFAULT 'عمومی',
+        latitude DECIMAL(10, 7) NULL,
+        longitude DECIMAL(10, 7) NULL,
+        store_id VARCHAR(64) NULL,
+        is_active TINYINT(1) NOT NULL DEFAULT 1,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        INDEX idx_shop_plat (platform, is_active),
+        INDEX idx_shop_city (city)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;";
+
     $conn->query($queryProductMapping);
     $conn->query($queryVaranegar);
     $conn->query($queryPriceHistory);
     $conn->query($queryCompetitorProducts);
     $conn->query($queryCompetitorPriceHistory);
     $conn->query($queryCompetitorSyncLogs);
+    $conn->query($queryCompetitorShops);
 
     // Ensure buy_price column exists in varanegar table
     $buyColCheck = $conn->query("SHOW COLUMNS FROM `varanegar` LIKE 'buy_price'");
@@ -200,4 +217,50 @@ function init_database_schema(mysqli $conn): void
     if ($cityColCheck && $cityColCheck->num_rows === 0) {
         $conn->query("ALTER TABLE `competitor_products` ADD COLUMN `city` VARCHAR(100) NULL DEFAULT 'عمومی' AFTER `vendor_name`");
     }
+
+    // Auto-seed default competitor shops if table is empty
+    $shopCountRes = $conn->query("SELECT COUNT(*) AS cnt FROM competitor_shops");
+    $shopCount = $shopCountRes ? (int) $shopCountRes->fetch_assoc()['cnt'] : 0;
+    if ($shopCount === 0) {
+        $defaultShops = [
+            // Snapp clusters (coordinates)
+            ['snapp', 'تهران (مرکز)', 'تهران', 35.7150, 51.4050, null],
+            ['snapp', 'تهران (غرب/صادقیه)', 'تهران', 35.7202, 51.3411, null],
+            ['snapp', 'تهران (شرق/تهرانپارس)', 'تهران', 35.7291, 51.5284, null],
+            ['snapp', 'مشهد (مرکز/احمدآباد)', 'مشهد', 36.2970, 59.6060, null],
+            ['snapp', 'مشهد (غرب/وکیل‌آباد)', 'مشهد', 36.3350, 59.5100, null],
+            ['snapp', 'اصفهان', 'اصفهان', 32.6544, 51.6679, null],
+            ['snapp', 'شیراز', 'شیراز', 29.5918, 52.5837, null],
+            ['snapp', 'تبریز', 'تبریز', 38.0800, 46.2919, null],
+            ['snapp', 'کرج', 'کرج', 35.8327, 50.9916, null],
+            ['snapp', 'اهواز', 'اهواز', 31.3203, 48.6693, null],
+            ['snapp', 'قم', 'قم', 34.6401, 50.8764, null],
+            ['snapp', 'رشت', 'رشت', 37.2808, 49.5832, null],
+            ['snapp', 'نیشابور', 'نیشابور', 36.219112, 58.791851, null],
+
+            // Okala stores (Store IDs)
+            ['okala', 'هایپرفامیلی', 'مشهد', null, null, '1983'],
+            ['okala', 'افق کوروش خیابان امام', 'مشهد', null, null, '10241'],
+            ['okala', 'افق کوروش مرکزی تهران', 'تهران', null, null, '1001'],
+            ['okala', 'افق کوروش شعبه ۲ تهران', 'تهران', null, null, '1002'],
+            ['okala', 'افق کوروش اصفهان', 'اصفهان', null, null, '2001'],
+            ['okala', 'افق کوروش شیراز', 'شیراز', null, null, '2002'],
+        ];
+
+        $stmtSeed = $conn->prepare("INSERT INTO competitor_shops (platform, name, city, latitude, longitude, store_id, is_active) VALUES (?, ?, ?, ?, ?, ?, 1)");
+        if ($stmtSeed) {
+            foreach ($defaultShops as $s) {
+                $plat = $s[0];
+                $name = $s[1];
+                $city = $s[2];
+                $lat  = $s[3];
+                $lng  = $s[4];
+                $sId  = $s[5];
+                $stmtSeed->bind_param('sssdds', $plat, $name, $city, $lat, $lng, $sId);
+                $stmtSeed->execute();
+            }
+            $stmtSeed->close();
+        }
+    }
 }
+

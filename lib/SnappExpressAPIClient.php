@@ -5,6 +5,7 @@ require_once __DIR__ . '/BaseApiClient.php';
 require_once __DIR__ . '/HeaderRotator.php';
 require_once __DIR__ . '/ProductNormalizer.php';
 require_once __DIR__ . '/EnvLoader.php';
+require_once __DIR__ . '/DataStore.php';
 
 /**
  * Snapp Express / Snapp Market API Client with City Fallbacks
@@ -37,6 +38,48 @@ class SnappExpressAPIClient extends BaseApiClient
     }
 
     /**
+     * Get active shops/coordinates dynamically from database, falling back to CITIES
+     *
+     * @return array<int, array{name: string, lat: float, lng: float, city: string}>
+     */
+    public function getActiveShops(): array
+    {
+        try {
+            $ds = new DataStore();
+            $dbShops = $ds->getCompetitorShops('snapp', true);
+            if (!empty($dbShops)) {
+                $list = [];
+                foreach ($dbShops as $s) {
+                    if ($s['latitude'] !== null && $s['longitude'] !== null) {
+                        $list[] = [
+                            'name' => (string) $s['name'],
+                            'lat'  => (float) $s['latitude'],
+                            'lng'  => (float) $s['longitude'],
+                            'city' => (string) ($s['city'] ?? 'عمومی'),
+                        ];
+                    }
+                }
+                if (!empty($list)) {
+                    return $list;
+                }
+            }
+        } catch (Throwable $e) {
+            error_log("Failed to fetch dynamic Snapp shops: " . $e->getMessage());
+        }
+
+        $fallback = [];
+        foreach (self::CITIES as $c) {
+            $fallback[] = [
+                'name' => $c['name'],
+                'lat'  => $c['lat'],
+                'lng'  => $c['lng'],
+                'city' => $c['name'],
+            ];
+        }
+        return $fallback;
+    }
+
+    /**
      * Search products with primary endpoint and geographic city fallback
      *
      * @param string $term Search query
@@ -55,9 +98,9 @@ class SnappExpressAPIClient extends BaseApiClient
         // Build list of coordinates to attempt
         $coordsList = [];
         if ($customLat !== null && $customLng !== null) {
-            $coordsList[] = ['lat' => $customLat, 'lng' => $customLng, 'name' => 'سفارشی'];
+            $coordsList[] = ['lat' => $customLat, 'lng' => $customLng, 'name' => 'سفارشی', 'city' => 'سفارشی'];
         }
-        foreach (self::CITIES as $c) {
+        foreach ($this->getActiveShops() as $c) {
             $coordsList[] = $c;
         }
 

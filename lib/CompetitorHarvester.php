@@ -230,15 +230,48 @@ class CompetitorHarvester
      */
     public static function harvestOkalaAllStores(mysqli $conn, array $storeIds = []): array
     {
-        $stores = !empty($storeIds) ? $storeIds : array_keys(self::OKALA_STORES);
+        $targetStores = [];
+        if (!empty($storeIds)) {
+            foreach ($storeIds as $sId) {
+                $meta = self::OKALA_STORES[$sId] ?? ['name' => 'افق کوروش', 'city' => 'مشهد'];
+                $targetStores[] = ['store_id' => (string) $sId, 'name' => $meta['name'] ?? 'افق کوروش', 'city' => $meta['city'] ?? 'مشهد'];
+            }
+        } else {
+            // Query active stores dynamically from database
+            require_once __DIR__ . '/DataStore.php';
+            $ds = new DataStore($conn);
+            $dbShops = $ds->getCompetitorShops('okala', true);
+            if (!empty($dbShops)) {
+                foreach ($dbShops as $s) {
+                    if (!empty($s['store_id'])) {
+                        $targetStores[] = [
+                            'store_id' => trim((string) $s['store_id']),
+                            'name'     => (string) $s['name'],
+                            'city'     => (string) ($s['city'] ?? 'مشهد'),
+                        ];
+                    }
+                }
+            }
+            if (empty($targetStores)) {
+                foreach (self::OKALA_STORES as $sId => $meta) {
+                    $targetStores[] = [
+                        'store_id' => (string) $sId,
+                        'name'     => $meta['name'] ?? 'افق کوروش',
+                        'city'     => $meta['city'] ?? 'مشهد',
+                    ];
+                }
+            }
+        }
+
         $totalFetched = 0;
         $inserted = 0;
         $updated = 0;
         $priceChanges = 0;
 
-        foreach ($stores as $sId) {
-            $meta = self::OKALA_STORES[$sId] ?? ['city' => 'مشهد'];
-            $res = self::harvestOkalaCatalog($conn, (string) $sId, 500, $meta['city']);
+        foreach ($targetStores as $store) {
+            $sId = $store['store_id'];
+            $cityName = $store['city'];
+            $res = self::harvestOkalaCatalog($conn, (string) $sId, 500, $cityName);
             $totalFetched += $res['total_fetched'];
             $inserted += $res['inserted'];
             $updated += $res['updated'];

@@ -5,6 +5,7 @@ require_once __DIR__ . '/BaseApiClient.php';
 require_once __DIR__ . '/HeaderRotator.php';
 require_once __DIR__ . '/ProductNormalizer.php';
 require_once __DIR__ . '/EnvLoader.php';
+require_once __DIR__ . '/DataStore.php';
 
 /**
  * Okala API Client with Store Rotation & Client-Side Token Filtering
@@ -14,7 +15,7 @@ class OkalaAPIClient extends BaseApiClient
     /**
      * Fallback store IDs
      */
-    private const STORE_IDS = [
+    public const STORE_IDS = [
         '1983',  // HyperFamily
         '10241', // Ofoq Khayaban Imam
         '1001',
@@ -27,6 +28,34 @@ class OkalaAPIClient extends BaseApiClient
     {
         $url = $baseUrl ?? env('OKALA_BASE_URL', 'https://apigateway.okala.com/api');
         parent::__construct($url, 'okala', 12);
+    }
+
+    /**
+     * Get active Okala store IDs dynamically from database, falling back to STORE_IDS
+     *
+     * @return array<string>
+     */
+    public function getActiveStoreIds(): array
+    {
+        try {
+            $ds = new DataStore();
+            $dbShops = $ds->getCompetitorShops('okala', true);
+            if (!empty($dbShops)) {
+                $ids = [];
+                foreach ($dbShops as $s) {
+                    if (!empty($s['store_id'])) {
+                        $ids[] = trim((string) $s['store_id']);
+                    }
+                }
+                if (!empty($ids)) {
+                    return array_values(array_unique($ids));
+                }
+            }
+        } catch (Throwable $e) {
+            error_log("Failed to fetch dynamic Okala stores: " . $e->getMessage());
+        }
+
+        return self::STORE_IDS;
     }
 
     /**
@@ -45,7 +74,7 @@ class OkalaAPIClient extends BaseApiClient
 
         $headers = HeaderRotator::getOkalaHeaders();
 
-        foreach (self::STORE_IDS as $storeId) {
+        foreach ($this->getActiveStoreIds() as $storeId) {
             $params = [
                 'StoreIds'   => $storeId,
                 'searchTerm' => $term,

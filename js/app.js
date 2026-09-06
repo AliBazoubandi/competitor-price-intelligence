@@ -5052,6 +5052,482 @@ document.addEventListener('DOMContentLoaded', () => {
         return toJalaliDate(d, { withTime: true });
     }
 
+    // ========================================================
+    // COMPETITOR SHOPS & COORDINATES CONTROLLER
+    // ========================================================
+    let allCompetitorShops = [];
+    let activeShopsTabPlatform = 'all';
+    let shopsSearchKeyword = '';
+    let editingCompetitorShopId = null;
+
+    const competitorShopsModal = document.getElementById('competitorShopsModal');
+    const btnOpenShopsConfigModal = document.getElementById('btnOpenShopsConfigModal');
+    const homeCardShopsConfig = document.getElementById('homeCardShopsConfig');
+    const closeShopsModalBtn = document.getElementById('closeShopsModalBtn');
+    const btnCloseShopsFooter = document.getElementById('btnCloseShopsFooter');
+    
+    const tabShopsAll = document.getElementById('tabShopsAll');
+    const tabShopsSnapp = document.getElementById('tabShopsSnapp');
+    const tabShopsOkala = document.getElementById('tabShopsOkala');
+    const countShopsAll = document.getElementById('countShopsAll');
+    const countShopsSnapp = document.getElementById('countShopsSnapp');
+    const countShopsOkala = document.getElementById('countShopsOkala');
+    
+    const shopsSearchInput = document.getElementById('shopsSearchInput');
+    const btnToggleAddShopForm = document.getElementById('btnToggleAddShopForm');
+    const shopFormCard = document.getElementById('shopFormCard');
+    const competitorShopForm = document.getElementById('competitorShopForm');
+    const shopFormTitle = document.getElementById('shopFormTitle');
+    const btnCancelShopForm = document.getElementById('btnCancelShopForm');
+    const btnResetShopForm = document.getElementById('btnResetShopForm');
+    
+    const shopFormId = document.getElementById('shopFormId');
+    const radioPlatformSnapp = document.getElementById('radioPlatformSnapp');
+    const radioPlatformOkala = document.getElementById('radioPlatformOkala');
+    const shopFormName = document.getElementById('shopFormName');
+    const shopFormCity = document.getElementById('shopFormCity');
+    const snappCoordsGroup = document.getElementById('snappCoordsGroup');
+    const okalaStoreGroup = document.getElementById('okalaStoreGroup');
+    const shopFormLat = document.getElementById('shopFormLat');
+    const shopFormLng = document.getElementById('shopFormLng');
+    const shopFormStoreId = document.getElementById('shopFormStoreId');
+    const shopFormActive = document.getElementById('shopFormActive');
+    const btnSaveShop = document.getElementById('btnSaveShop');
+    
+    const competitorShopsTbody = document.getElementById('competitorShopsTbody');
+    const shopsSummaryText = document.getElementById('shopsSummaryText');
+
+    function normalizePersianText(str) {
+        if (!str) return '';
+        return String(str)
+            .replace(/[يی]/g, 'ی')
+            .replace(/[كک]/g, 'ک')
+            .replace(/[۰-۹]/g, d => '0123456789'['۰۱۲۳۴۵۶۷۸۹'.indexOf(d)])
+            .toLowerCase()
+            .trim();
+    }
+
+    function updatePlatformFieldVisibility() {
+        const isSnapp = radioPlatformSnapp && radioPlatformSnapp.checked;
+        if (snappCoordsGroup) snappCoordsGroup.style.display = isSnapp ? 'block' : 'none';
+        if (okalaStoreGroup) okalaStoreGroup.style.display = isSnapp ? 'none' : 'block';
+    }
+
+    if (radioPlatformSnapp) {
+        radioPlatformSnapp.addEventListener('change', updatePlatformFieldVisibility);
+    }
+    if (radioPlatformOkala) {
+        radioPlatformOkala.addEventListener('change', updatePlatformFieldVisibility);
+    }
+
+    function openShopsConfigModal() {
+        if (!competitorShopsModal) return;
+        competitorShopsModal.style.display = 'flex';
+        setTimeout(() => competitorShopsModal.classList.add('active'), 10);
+        fetchAndRenderCompetitorShops();
+    }
+
+    function closeShopsConfigModal() {
+        if (!competitorShopsModal) return;
+        competitorShopsModal.classList.remove('active');
+        setTimeout(() => {
+            competitorShopsModal.style.display = 'none';
+            closeShopFormPanel();
+        }, 200);
+    }
+
+    if (btnOpenShopsConfigModal) {
+        btnOpenShopsConfigModal.addEventListener('click', openShopsConfigModal);
+    }
+    if (closeShopsModalBtn) {
+        closeShopsModalBtn.addEventListener('click', closeShopsConfigModal);
+    }
+    if (btnCloseShopsFooter) {
+        btnCloseShopsFooter.addEventListener('click', closeShopsConfigModal);
+    }
+    if (competitorShopsModal) {
+        competitorShopsModal.addEventListener('click', (e) => {
+            if (e.target === competitorShopsModal) {
+                closeShopsConfigModal();
+            }
+        });
+    }
+
+    function openAddShopForm(prefillPlatform = null) {
+        if (!shopFormCard) return;
+        editingCompetitorShopId = null;
+        if (shopFormId) shopFormId.value = '';
+        if (shopFormTitle) shopFormTitle.innerHTML = '➕ ثبت شعبه یا فروشگاه جدید';
+        if (shopFormName) shopFormName.value = '';
+        if (shopFormCity) shopFormCity.value = '';
+        if (shopFormLat) shopFormLat.value = '';
+        if (shopFormLng) shopFormLng.value = '';
+        if (shopFormStoreId) shopFormStoreId.value = '';
+        if (shopFormActive) shopFormActive.checked = true;
+
+        const plat = prefillPlatform || (activeShopsTabPlatform !== 'all' ? activeShopsTabPlatform : 'snapp');
+        if (plat === 'okala' && radioPlatformOkala) {
+            radioPlatformOkala.checked = true;
+        } else if (radioPlatformSnapp) {
+            radioPlatformSnapp.checked = true;
+        }
+        updatePlatformFieldVisibility();
+
+        shopFormCard.style.display = 'block';
+        shopFormCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        if (shopFormName) shopFormName.focus();
+    }
+
+    function openEditShopForm(shopId) {
+        const shop = allCompetitorShops.find(s => s.id === shopId);
+        if (!shop || !shopFormCard) return;
+
+        editingCompetitorShopId = shopId;
+        if (shopFormId) shopFormId.value = String(shop.id);
+        if (shopFormTitle) shopFormTitle.innerHTML = `✏️ ویرایش اطلاعات شعبه: <span style="color:#ffffff;">${escapeHtml(shop.name)}</span>`;
+        if (shopFormName) shopFormName.value = shop.name || '';
+        if (shopFormCity) shopFormCity.value = shop.city || '';
+        if (shopFormLat) shopFormLat.value = (shop.latitude !== null && shop.latitude !== undefined) ? shop.latitude : '';
+        if (shopFormLng) shopFormLng.value = (shop.longitude !== null && shop.longitude !== undefined) ? shop.longitude : '';
+        if (shopFormStoreId) shopFormStoreId.value = shop.store_id || '';
+        if (shopFormActive) shopFormActive.checked = !!shop.is_active;
+
+        if (shop.platform === 'okala' && radioPlatformOkala) {
+            radioPlatformOkala.checked = true;
+        } else if (radioPlatformSnapp) {
+            radioPlatformSnapp.checked = true;
+        }
+        updatePlatformFieldVisibility();
+
+        shopFormCard.style.display = 'block';
+        shopFormCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        if (shopFormName) shopFormName.focus();
+    }
+
+    function closeShopFormPanel() {
+        if (!shopFormCard) return;
+        shopFormCard.style.display = 'none';
+        editingCompetitorShopId = null;
+        if (shopFormId) shopFormId.value = '';
+    }
+
+    if (btnToggleAddShopForm) {
+        btnToggleAddShopForm.addEventListener('click', () => {
+            if (shopFormCard && shopFormCard.style.display !== 'none' && !editingCompetitorShopId) {
+                closeShopFormPanel();
+            } else {
+                openAddShopForm();
+            }
+        });
+    }
+    if (btnCancelShopForm) {
+        btnCancelShopForm.addEventListener('click', closeShopFormPanel);
+    }
+    if (btnResetShopForm) {
+        btnResetShopForm.addEventListener('click', closeShopFormPanel);
+    }
+
+    // Handle Form Submit (Add / Edit)
+    if (competitorShopForm) {
+        competitorShopForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const platform = (radioPlatformOkala && radioPlatformOkala.checked) ? 'okala' : 'snapp';
+            const name = (shopFormName ? shopFormName.value : '').trim();
+            const city = (shopFormCity ? shopFormCity.value : '').trim() || 'عمومی';
+            const isActive = shopFormActive ? (shopFormActive.checked ? 1 : 0) : 1;
+
+            if (!name) {
+                showToast('لطفاً نام شعبه یا فروشگاه را وارد فرمایید', 'error');
+                if (shopFormName) shopFormName.focus();
+                return;
+            }
+
+            const payload = {
+                platform,
+                name,
+                city,
+                is_active: isActive
+            };
+
+            if (platform === 'snapp') {
+                const latVal = shopFormLat ? parseFloat(shopFormLat.value) : NaN;
+                const lngVal = shopFormLng ? parseFloat(shopFormLng.value) : NaN;
+                if (isNaN(latVal) || isNaN(lngVal)) {
+                    showToast('لطفاً عرض و طول جغرافیایی معتبر وارد فرمایید', 'error');
+                    if (shopFormLat) shopFormLat.focus();
+                    return;
+                }
+                payload.latitude = latVal;
+                payload.longitude = lngVal;
+                payload.store_id = null;
+            } else {
+                const storeIdVal = shopFormStoreId ? shopFormStoreId.value.trim() : '';
+                if (!storeIdVal) {
+                    showToast('لطفاً شناسه فروشگاه اکالا (Store ID) را وارد فرمایید', 'error');
+                    if (shopFormStoreId) shopFormStoreId.focus();
+                    return;
+                }
+                payload.store_id = storeIdVal;
+                payload.latitude = null;
+                payload.longitude = null;
+            }
+
+            const isEdit = !!editingCompetitorShopId;
+            const route = isEdit ? 'update-competitor-shop' : 'add-competitor-shop';
+            if (isEdit) {
+                payload.id = editingCompetitorShopId;
+            }
+
+            if (btnSaveShop) {
+                btnSaveShop.disabled = true;
+                btnSaveShop.innerHTML = `<span>⏳</span> در حال ذخیره...`;
+            }
+
+            try {
+                const res = await fetch(`api/index.php?route=${route}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const json = await res.json();
+                if (json.status === 'success') {
+                    showToast(isEdit ? 'شعبه با موفقیت بروزرسانی شد' : 'شعبه جدید با موفقیت اضافه شد', 'success');
+                    closeShopFormPanel();
+                    await fetchAndRenderCompetitorShops();
+                } else {
+                    showToast(json.message || 'خطا در ثبت اطلاعات', 'error');
+                }
+            } catch (err) {
+                showToast('خطا در ارتباط با سرور', 'error');
+            } finally {
+                if (btnSaveShop) {
+                    btnSaveShop.disabled = false;
+                    btnSaveShop.innerHTML = `💾 ذخیره اطلاعات شعبه`;
+                }
+            }
+        });
+    }
+
+    // Toggle Active Status
+    async function toggleCompetitorShopStatus(shopId) {
+        const shop = allCompetitorShops.find(s => s.id === shopId);
+        if (!shop) return;
+
+        try {
+            const res = await fetch('api/index.php?route=toggle-competitor-shop', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id: shopId })
+            });
+            const json = await res.json();
+            if (json.status === 'success') {
+                shop.is_active = json.is_active !== null ? json.is_active : !shop.is_active;
+                renderCompetitorShopsTable();
+                showToast(`وضعیت شعبه «${shop.name}» به ${shop.is_active ? 'فعال' : 'غیرفعال'} تغییر یافت.`, 'info');
+            } else {
+                showToast(json.message || 'خطا در تغییر وضعیت شعبه', 'error');
+            }
+        } catch (err) {
+            showToast('خطا در ارتباط با سرور', 'error');
+        }
+    }
+
+    // Delete Shop
+    async function deleteCompetitorShop(shopId) {
+        const shop = allCompetitorShops.find(s => s.id === shopId);
+        if (!shop) return;
+
+        if (!confirm(`آیا از حذف شعبه «${shop.name}» (${shop.platform === 'snapp' ? 'اسنپ' : 'اکالا'}) اطمینان دارید؟`)) {
+            return;
+        }
+
+        try {
+            const res = await fetch('api/index.php?route=delete-competitor-shop', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id: shopId })
+            });
+            const json = await res.json();
+            if (json.status === 'success') {
+                showToast(`شعبه «${shop.name}» با موفقیت حذف شد.`, 'success');
+                if (editingCompetitorShopId === shopId) {
+                    closeShopFormPanel();
+                }
+                await fetchAndRenderCompetitorShops();
+            } else {
+                showToast(json.message || 'خطا در حذف شعبه', 'error');
+            }
+        } catch (err) {
+            showToast('خطا در ارتباط با سرور', 'error');
+        }
+    }
+
+    // Platform Tabs Filtering
+    function setupShopsTabs() {
+        const tabs = [
+            { el: tabShopsAll, plat: 'all' },
+            { el: tabShopsSnapp, plat: 'snapp' },
+            { el: tabShopsOkala, plat: 'okala' }
+        ];
+
+        tabs.forEach(({ el, plat }) => {
+            if (!el) return;
+            el.addEventListener('click', () => {
+                tabs.forEach(t => t.el && t.el.classList.remove('active'));
+                el.classList.add('active');
+                activeShopsTabPlatform = plat;
+                renderCompetitorShopsTable();
+            });
+        });
+    }
+    setupShopsTabs();
+
+    // Search Input in Shops
+    if (shopsSearchInput) {
+        shopsSearchInput.addEventListener('input', (e) => {
+            shopsSearchKeyword = e.target.value.trim();
+            renderCompetitorShopsTable();
+        });
+    }
+
+    // Fetch and Render All Shops
+    async function fetchAndRenderCompetitorShops() {
+        try {
+            const res = await fetch('api/index.php?route=competitor-shops');
+            const json = await res.json();
+            if (json.status === 'success' && Array.isArray(json.shops)) {
+                allCompetitorShops = json.shops;
+                
+                // Update tab count badges
+                const totalCount = allCompetitorShops.length;
+                const snappCount = allCompetitorShops.filter(s => s.platform === 'snapp').length;
+                const okalaCount = allCompetitorShops.filter(s => s.platform === 'okala').length;
+                const activeCount = allCompetitorShops.filter(s => s.is_active).length;
+
+                if (countShopsAll) countShopsAll.textContent = totalCount.toLocaleString('fa-IR');
+                if (countShopsSnapp) countShopsSnapp.textContent = snappCount.toLocaleString('fa-IR');
+                if (countShopsOkala) countShopsOkala.textContent = okalaCount.toLocaleString('fa-IR');
+
+                renderCompetitorShopsTable();
+            }
+        } catch (err) {
+            console.error('Failed to fetch competitor shops:', err);
+            if (competitorShopsTbody) {
+                competitorShopsTbody.innerHTML = `<tr><td colspan="7" class="shops-loading-cell" style="color:var(--c-coral);">خطا در دریافت اطلاعات شعب از پایگاه داده</td></tr>`;
+            }
+        }
+    }
+
+    function renderCompetitorShopsTable() {
+        if (!competitorShopsTbody) return;
+
+        let filtered = allCompetitorShops;
+
+        // 1. Filter by platform tab
+        if (activeShopsTabPlatform !== 'all') {
+            filtered = filtered.filter(s => s.platform === activeShopsTabPlatform);
+        }
+
+        // 2. Filter by search keyword
+        if (shopsSearchKeyword) {
+            const normQuery = normalizePersianText(shopsSearchKeyword);
+            filtered = filtered.filter(s => {
+                const nameNorm = normalizePersianText(s.name || '');
+                const cityNorm = normalizePersianText(s.city || '');
+                const storeIdNorm = String(s.store_id || '').toLowerCase();
+                const coordsStr = (s.latitude && s.longitude) ? `${s.latitude},${s.longitude}` : '';
+                return nameNorm.includes(normQuery) || 
+                       cityNorm.includes(normQuery) || 
+                       storeIdNorm.includes(normQuery) || 
+                       coordsStr.includes(normQuery);
+            });
+        }
+
+        // Update footer meta
+        if (shopsSummaryText) {
+            const activeFiltered = filtered.filter(s => s.is_active).length;
+            shopsSummaryText.textContent = `نمایش ${filtered.length.toLocaleString('fa-IR')} شعبه از مجموع ${allCompetitorShops.length.toLocaleString('fa-IR')} شعبه (${activeFiltered.toLocaleString('fa-IR')} فعال)`;
+        }
+
+        if (filtered.length === 0) {
+            competitorShopsTbody.innerHTML = `
+                <tr>
+                    <td colspan="7" class="shops-loading-cell">
+                        هیچ شعبه‌ای با معیارهای انتخاب‌شده یافت نشد.
+                    </td>
+                </tr>
+            `;
+            return;
+        }
+
+        let html = '';
+        filtered.forEach((s, idx) => {
+            const isSnapp = s.platform === 'snapp';
+            const platBadge = isSnapp
+                ? `<span class="card-badge badge-snapp">🛵 اسنپ اکسپرس</span>`
+                : `<span class="card-badge badge-okala">🛒 اکالا</span>`;
+
+            let coordOrIdHtml = '—';
+            if (isSnapp) {
+                if (s.latitude !== null && s.longitude !== null) {
+                    coordOrIdHtml = `<span class="shop-coord-badge" title="عرض و طول جغرافیایی">${Number(s.latitude).toFixed(4)}, ${Number(s.longitude).toFixed(4)}</span>`;
+                }
+            } else {
+                if (s.store_id) {
+                    coordOrIdHtml = `<span class="shop-storeid-badge" title="شناسه فروشگاه اکالا">کد: ${escapeHtml(s.store_id)}</span>`;
+                }
+            }
+
+            const statusBtn = s.is_active
+                ? `<button class="btn-status-toggle status-active" data-shop-id="${s.id}" title="برای غیرفعال کردن کلیک کنید">● فعال</button>`
+                : `<button class="btn-status-toggle status-inactive" data-shop-id="${s.id}" title="برای فعال کردن کلیک کنید">○ غیرفعال</button>`;
+
+            html += `
+                <tr data-shop-id="${s.id}">
+                    <td style="text-align: center; color: var(--color-text-muted); font-size: 0.8rem;">${(idx + 1).toLocaleString('fa-IR')}</td>
+                    <td>${platBadge}</td>
+                    <td style="font-weight: 800; color: #ffffff;">${escapeHtml(s.name)}</td>
+                    <td style="color: var(--color-text-muted); font-weight: 600;">${escapeHtml(s.city || 'عمومی')}</td>
+                    <td>${coordOrIdHtml}</td>
+                    <td style="text-align: center;">${statusBtn}</td>
+                    <td style="text-align: center;">
+                        <div class="shop-row-actions">
+                            <button class="btn-shop-action btn-edit" data-edit-id="${s.id}" title="ویرایش اطلاعات شعبه">✏️</button>
+                            <button class="btn-shop-action btn-delete" data-delete-id="${s.id}" title="حذف شعبه">🗑️</button>
+                        </div>
+                    </td>
+                </tr>
+            `;
+        });
+
+        competitorShopsTbody.innerHTML = html;
+
+        // Wire up row buttons
+        competitorShopsTbody.querySelectorAll('.btn-status-toggle').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const shopId = parseInt(btn.getAttribute('data-shop-id'), 10);
+                if (shopId) toggleCompetitorShopStatus(shopId);
+            });
+        });
+
+        competitorShopsTbody.querySelectorAll('.btn-edit').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const shopId = parseInt(btn.getAttribute('data-edit-id'), 10);
+                if (shopId) openEditShopForm(shopId);
+            });
+        });
+
+        competitorShopsTbody.querySelectorAll('.btn-delete').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const shopId = parseInt(btn.getAttribute('data-delete-id'), 10);
+                if (shopId) deleteCompetitorShop(shopId);
+            });
+        });
+    }
+
+    // Auto-fetch shops counts on startup
+    fetchAndRenderCompetitorShops();
+
     // ==========================================
     // UTILITIES
     // ==========================================

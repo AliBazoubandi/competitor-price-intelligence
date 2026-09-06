@@ -1310,6 +1310,162 @@ try {
             echo '</html>';
             exit;
 
+        // ==========================================
+        // Route: competitor-shops (List competitor shops & coordinates)
+        // ==========================================
+        case 'competitor-shops':
+            $plat = $_GET['platform'] ?? null;
+            if ($plat !== null && !in_array($plat, ['snapp', 'okala'], true)) {
+                $plat = null;
+            }
+            $onlyActive = isset($_GET['only_active']) && (int) $_GET['only_active'] === 1;
+            $shops = $dataStore->getCompetitorShops($plat, $onlyActive);
+            echo json_encode([
+                'status' => 'success',
+                'count'  => count($shops),
+                'shops'  => $shops,
+            ], JSON_UNESCAPED_UNICODE);
+            break;
+
+        // ==========================================
+        // Route: add-competitor-shop (Add a new branch/shop)
+        // ==========================================
+        case 'add-competitor-shop':
+            if ($method !== 'POST') {
+                http_response_code(405);
+                echo json_encode(['status' => 'error', 'message' => 'Method Not Allowed']);
+                break;
+            }
+            $name = trim((string) ($requestData['name'] ?? ''));
+            $platform = (string) ($requestData['platform'] ?? 'snapp');
+            $platform = ($platform === 'okala') ? 'okala' : 'snapp';
+            if ($name === '') {
+                http_response_code(400);
+                echo json_encode(['status' => 'error', 'message' => 'نام فروشگاه/شعبه الزامی است']);
+                break;
+            }
+            if ($platform === 'snapp') {
+                $lat = $requestData['latitude'] ?? null;
+                $lng = $requestData['longitude'] ?? null;
+                if ($lat === null || $lng === null || $lat === '' || $lng === '') {
+                    http_response_code(400);
+                    echo json_encode(['status' => 'error', 'message' => 'عرض و طول جغرافیایی (Latitude & Longitude) برای اسنپ الزامی است']);
+                    break;
+                }
+            } else {
+                $storeId = trim((string) ($requestData['store_id'] ?? ''));
+                if ($storeId === '') {
+                    http_response_code(400);
+                    echo json_encode(['status' => 'error', 'message' => 'شناسه فروشگاه (Store ID) برای اکالا الزامی است']);
+                    break;
+                }
+            }
+
+            $newId = $dataStore->addCompetitorShop($requestData);
+            if ($newId > 0) {
+                echo json_encode([
+                    'status'  => 'success',
+                    'message' => 'فروشگاه/شعبه با موفقیت ثبت شد',
+                    'id'      => $newId,
+                ], JSON_UNESCAPED_UNICODE);
+            } else {
+                http_response_code(500);
+                echo json_encode(['status' => 'error', 'message' => 'خطا در ثبت شعبه در پایگاه داده']);
+            }
+            break;
+
+        // ==========================================
+        // Route: update-competitor-shop (Edit an existing shop)
+        // ==========================================
+        case 'update-competitor-shop':
+            if ($method !== 'POST') {
+                http_response_code(405);
+                echo json_encode(['status' => 'error', 'message' => 'Method Not Allowed']);
+                break;
+            }
+            $shopId = (int) ($requestData['id'] ?? 0);
+            if ($shopId <= 0) {
+                http_response_code(400);
+                echo json_encode(['status' => 'error', 'message' => 'شناسه معتبر شعبه الزامی است']);
+                break;
+            }
+            $name = trim((string) ($requestData['name'] ?? ''));
+            if ($name === '') {
+                http_response_code(400);
+                echo json_encode(['status' => 'error', 'message' => 'نام فروشگاه/شعبه الزامی است']);
+                break;
+            }
+
+            $ok = $dataStore->updateCompetitorShop($shopId, $requestData);
+            if ($ok) {
+                echo json_encode([
+                    'status'  => 'success',
+                    'message' => 'اطلاعات شعبه با موفقیت بروزرسانی شد',
+                ], JSON_UNESCAPED_UNICODE);
+            } else {
+                http_response_code(500);
+                echo json_encode(['status' => 'error', 'message' => 'خطا در ویرایش شعبه']);
+            }
+            break;
+
+        // ==========================================
+        // Route: delete-competitor-shop (Delete a shop)
+        // ==========================================
+        case 'delete-competitor-shop':
+            if ($method !== 'POST') {
+                http_response_code(405);
+                echo json_encode(['status' => 'error', 'message' => 'Method Not Allowed']);
+                break;
+            }
+            $shopId = (int) ($requestData['id'] ?? 0);
+            if ($shopId <= 0) {
+                http_response_code(400);
+                echo json_encode(['status' => 'error', 'message' => 'شناسه معتبر شعبه الزامی است']);
+                break;
+            }
+
+            $ok = $dataStore->deleteCompetitorShop($shopId);
+            if ($ok) {
+                echo json_encode([
+                    'status'  => 'success',
+                    'message' => 'شعبه با موفقیت حذف شد',
+                ], JSON_UNESCAPED_UNICODE);
+            } else {
+                http_response_code(500);
+                echo json_encode(['status' => 'error', 'message' => 'خطا در حذف شعبه']);
+            }
+            break;
+
+        // ==========================================
+        // Route: toggle-competitor-shop (Toggle active/inactive status)
+        // ==========================================
+        case 'toggle-competitor-shop':
+            if ($method !== 'POST') {
+                http_response_code(405);
+                echo json_encode(['status' => 'error', 'message' => 'Method Not Allowed']);
+                break;
+            }
+            $shopId = (int) ($requestData['id'] ?? 0);
+            if ($shopId <= 0) {
+                http_response_code(400);
+                echo json_encode(['status' => 'error', 'message' => 'شناسه معتبر شعبه الزامی است']);
+                break;
+            }
+
+            $ok = $dataStore->toggleCompetitorShop($shopId);
+            if ($ok) {
+                $updatedShop = $dataStore->getCompetitorShopById($shopId);
+                echo json_encode([
+                    'status'    => 'success',
+                    'message'   => 'وضعیت فعال‌بودن شعبه تغییر یافت',
+                    'is_active' => $updatedShop ? $updatedShop['is_active'] : null,
+                ], JSON_UNESCAPED_UNICODE);
+            } else {
+                http_response_code(500);
+                echo json_encode(['status' => 'error', 'message' => 'خطا در تغییر وضعیت شعبه']);
+            }
+            break;
+
         default:
             http_response_code(404);
             echo json_encode([
