@@ -985,6 +985,132 @@ input, button, select, textarea, optgroup, table, th, td, span, div, p, a, label
   background: var(--color-surface-hover);
 }
 
+/* ==========================================
+   ERP CATALOG COLUMN FILTER ROW & TOOLBAR
+   ========================================== */
+.table-col-filter-row {
+  transition: all var(--transition-fast);
+}
+
+.table-col-filter-row.is-hidden {
+  display: none !important;
+}
+
+.table-col-filter-row th {
+  padding: 0.45rem 0.55rem;
+  background: #002227;
+  border-bottom: 2px solid var(--color-border);
+  font-weight: 400;
+  vertical-align: middle;
+}
+
+.col-filter-input {
+  width: 100%;
+  height: 35px;
+  padding: 0.25rem 0.6rem;
+  background: rgba(0, 15, 18, 0.75);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: #ffffff;
+  font-family: var(--font-main);
+  font-size: 0.82rem;
+  box-sizing: border-box;
+  transition: all var(--transition-fast);
+}
+
+.col-filter-input::placeholder {
+  color: #63858A;
+  font-size: 0.78rem;
+}
+
+.col-filter-input:hover {
+  border-color: var(--color-border-hover);
+  background: rgba(0, 20, 24, 0.9);
+}
+
+.col-filter-input:focus {
+  outline: none;
+  border-color: var(--c-lime);
+  background: #001A1D;
+  box-shadow: 0 0 8px var(--color-primary-glow);
+}
+
+.col-filter-input.has-value {
+  border-color: var(--c-lime);
+  background: rgba(0, 35, 40, 0.95);
+  color: var(--c-lime);
+  font-weight: 700;
+}
+
+.btn-clear-col-filters {
+  width: 100%;
+  height: 35px;
+  padding: 0 0.5rem;
+  background: rgba(255, 102, 99, 0.12);
+  border: 1.5px solid rgba(255, 102, 99, 0.35);
+  border-radius: var(--radius-sm);
+  color: #FFA19E;
+  font-family: var(--font-main);
+  font-size: 0.8rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.btn-clear-col-filters:hover {
+  background: var(--c-coral);
+  color: #001A1D;
+  border-color: var(--c-coral);
+  box-shadow: 0 0 10px var(--color-secondary-glow);
+}
+
+.btn-toolbar-filter {
+  height: 42px;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0 0.95rem;
+  font-size: 0.84rem;
+  font-weight: 700;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  background: rgba(0, 32, 38, 0.85);
+  border: 1.5px solid var(--color-border);
+  color: var(--color-text-primary);
+  transition: all var(--transition-fast);
+  white-space: nowrap;
+}
+
+.btn-toolbar-filter:hover {
+  border-color: var(--color-border-hover);
+  background: var(--color-surface-hover);
+}
+
+.btn-toolbar-filter.active {
+  border-color: var(--c-lime);
+  color: var(--c-lime);
+  background: rgba(224, 255, 79, 0.08);
+}
+
+.active-filters-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: var(--radius-full);
+  background: var(--c-lime);
+  color: #00272B;
+  font-size: 0.72rem;
+  font-weight: 900;
+  line-height: 1;
+}
+
 .btn-action-table {
   padding: 0.42rem 0.88rem;
   font-size: 0.82rem;
@@ -3577,6 +3703,17 @@ input, button, select, textarea, optgroup, table, th, td, span, div, p, a, label
   background: rgba(0, 20, 24, 0.65);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
+}
+
+.auto-match-filter-select {
+  height: 38px;
+  padding: 0 0.75rem 0 1.75rem;
+  font-size: 0.84rem;
+  border-radius: var(--radius-sm);
+  background-position: left 0.6rem center;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
 }
 
 .automatch-progress-wrap {

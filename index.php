@@ -174,9 +174,48 @@
             </div>
 
             <div class="catalog-table-panel">
-                <div class="table-filter-bar">
-                    <input type="text" id="catalogSearchInput" class="table-search-input" placeholder="🔍 فیلتر بر اساس نام کالا، کد کالا، برند یا بارکد...">
-                    <button class="btn btn-secondary" id="refreshCatalogBtn">
+                <div class="table-filter-bar comp-filter-toolbar" id="catalogToolbar">
+                    <input type="text" id="catalogSearchInput" class="table-search-input" placeholder="🔍 جستجوی سریع کاتالوگ (نام، کد، برند، گروه یا بارکد)...">
+
+                    <select id="catalogBrandFilter" class="comp-filter-select" title="فیلتر بر اساس برند">
+                        <option value="">همه برندها</option>
+                    </select>
+
+                    <select id="catalogCategoryFilter" class="comp-filter-select" title="فیلتر بر اساس گروه کالایی">
+                        <option value="">همه گروه‌ها</option>
+                    </select>
+
+                    <select id="catalogStatusFilter" class="comp-filter-select" title="فیلتر بر اساس وضعیت تطبیق یا قیمت">
+                        <option value="all">همه اقلام</option>
+                        <option value="has_price">دارای قیمت فروش</option>
+                        <option value="zero_price">بدون قیمت (صفر)</option>
+                        <option value="mapped">متصل به رقبا (اسنپ/اکالا)</option>
+                        <option value="mapped_snapp">متصل به اسنپ اکسپرس</option>
+                        <option value="mapped_okala">متصل به اکالا</option>
+                        <option value="mapped_both">متصل به هر دو پلتفرم</option>
+                        <option value="unmapped">بدون اتصال به رقیب</option>
+                    </select>
+
+                    <select id="catalogSortSelect" class="comp-filter-select" title="مرتب‌سازی نتایج">
+                        <option value="default">مرتب‌سازی: پیش‌فرض (کد کالا)</option>
+                        <option value="name_asc">نام کالا (الفبا: الف تا ی)</option>
+                        <option value="name_desc">نام کالا (الفبا: ی تا الف)</option>
+                        <option value="company_price_desc">بیشترین قیمت فروش</option>
+                        <option value="company_price_asc">کمترین قیمت فروش</option>
+                        <option value="consumer_price_desc">بیشترین قیمت مصرف‌کننده</option>
+                        <option value="consumer_price_asc">کمترین قیمت مصرف‌کننده</option>
+                    </select>
+
+                    <button type="button" class="btn btn-secondary btn-toolbar-filter active" id="toggleCatalogColFiltersBtn" title="نمایش/مخفی‌سازی فیلترهای ستونی">
+                        <span>⚙️ فیلتر ستون‌ها</span>
+                        <span class="active-filters-badge" id="activeColFiltersCount" style="display: none;">0</span>
+                    </button>
+
+                    <button type="button" class="btn btn-secondary btn-toolbar-refresh" id="clearCatalogFiltersBtn" title="پاکسازی همه فیلترها">
+                        <span>🔄 حذف فیلترها</span>
+                    </button>
+
+                    <button class="btn btn-secondary btn-toolbar-refresh" id="refreshCatalogBtn" title="بازخوانی اطلاعات کاتالوگ از سرور">
                         <img src="assests/update.png" alt="بازخوانی" class="btn-icon-img"> بازخوانی کاتالوگ
                     </button>
                 </div>
@@ -184,8 +223,8 @@
                 <div class="table-responsive">
                     <table class="custom-table" id="internalCatalogTable">
                         <thead>
-                            <tr>
-                                <th>کد کالا (GoodsCode)</th>
+                            <tr class="table-main-header-row">
+                                <th>کد کالا</th>
                                 <th>نام کالا</th>
                                 <th>برند</th>
                                 <th>گروه کالایی</th>
@@ -193,6 +232,32 @@
                                 <th>قیمت مصرف‌کننده</th>
                                 <th>بارکد</th>
                                 <th>عملیات استعلام</th>
+                            </tr>
+                            <tr class="table-col-filter-row" id="catalogColFilterRow">
+                                <th class="col-filter-th">
+                                    <input type="text" class="col-filter-input" id="colFilterCode" placeholder="فیلتر کد..." title="فیلتر بر اساس کد کالا">
+                                </th>
+                                <th class="col-filter-th">
+                                    <input type="text" class="col-filter-input" id="colFilterName" placeholder="فیلتر نام کالا..." title="فیلتر بر اساس نام کالا">
+                                </th>
+                                <th class="col-filter-th">
+                                    <input type="text" class="col-filter-input" id="colFilterBrand" placeholder="فیلتر برند..." title="فیلتر بر اساس برند">
+                                </th>
+                                <th class="col-filter-th">
+                                    <input type="text" class="col-filter-input" id="colFilterCategory" placeholder="فیلتر گروه..." title="فیلتر بر اساس گروه">
+                                </th>
+                                <th class="col-filter-th">
+                                    <input type="text" class="col-filter-input col-filter-num" id="colFilterCompanyPrice" placeholder="قیمت (مثلا >50000)..." title="فیلتر قیمت شرکت (مانند 50000 یا >50000 یا <100000 یا 20000-80000)">
+                                </th>
+                                <th class="col-filter-th">
+                                    <input type="text" class="col-filter-input col-filter-num" id="colFilterConsumerPrice" placeholder="مصرف‌کننده..." title="فیلتر قیمت مصرف‌کننده (مانند 50000 یا >50000 یا <100000 یا 20000-80000)">
+                                </th>
+                                <th class="col-filter-th">
+                                    <input type="text" class="col-filter-input" id="colFilterBarcode" placeholder="فیلتر بارکد..." title="فیلتر بر اساس بارکد">
+                                </th>
+                                <th class="col-filter-th col-filter-actions">
+                                    <button type="button" class="btn-clear-col-filters" id="resetColFiltersBtn" title="پاکسازی فیلترهای ستونی">✕ پاکسازی</button>
+                                </th>
                             </tr>
                         </thead>
                         <tbody id="internalCatalogTableBody">
@@ -987,6 +1052,20 @@
 
                     <div class="automatch-control-bar" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.85rem;">
                         <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
+                            <div style="display: flex; align-items: center; gap: 0.4rem;">
+                                <label for="autoMatchCategorySelect" style="font-size: 0.88rem; font-weight: 700; color: var(--color-text-muted);">گروه کالایی:</label>
+                                <select id="autoMatchCategorySelect" class="comp-filter-select auto-match-filter-select" style="max-width: 230px;" title="فیلتر بر اساس گروه کالایی">
+                                    <option value="">همه گروه‌ها (کل کاتالوگ)</option>
+                                </select>
+                            </div>
+
+                            <div style="display: flex; align-items: center; gap: 0.4rem;">
+                                <label for="autoMatchBrandSelect" style="font-size: 0.88rem; font-weight: 700; color: var(--color-text-muted);">برند:</label>
+                                <select id="autoMatchBrandSelect" class="comp-filter-select auto-match-filter-select" style="max-width: 170px;" title="فیلتر بر اساس برند">
+                                    <option value="">همه برندها</option>
+                                </select>
+                            </div>
+
                             <div style="display: flex; align-items: center; gap: 0.4rem;">
                                 <label for="autoMatchBatchLimit" style="font-size: 0.88rem; font-weight: 700; color: var(--color-text-muted);">اندازه دسته:</label>
                                 <select id="autoMatchBatchLimit" class="form-select-dark" style="padding: 0.45rem 0.85rem; border-radius: var(--radius-sm); font-size: 0.88rem; font-weight: 700;">

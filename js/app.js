@@ -118,13 +118,31 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // ==========================================
-    // 3. PAGE: OUR PRICES (ERP CATALOG) WITH PAGINATION
+    // 3. PAGE: OUR PRICES (ERP CATALOG) WITH PAGINATION & COMPREHENSIVE FILTERING
     // ==========================================
     const catalogTableBody = document.getElementById('internalCatalogTableBody');
     const catalogSearchInput = document.getElementById('catalogSearchInput');
+    const catalogBrandFilter = document.getElementById('catalogBrandFilter');
+    const catalogCategoryFilter = document.getElementById('catalogCategoryFilter');
+    const catalogStatusFilter = document.getElementById('catalogStatusFilter');
+    const catalogSortSelect = document.getElementById('catalogSortSelect');
+    const toggleCatalogColFiltersBtn = document.getElementById('toggleCatalogColFiltersBtn');
+    const activeColFiltersCount = document.getElementById('activeColFiltersCount');
+    const clearCatalogFiltersBtn = document.getElementById('clearCatalogFiltersBtn');
     const refreshCatalogBtn = document.getElementById('refreshCatalogBtn');
     const homeCatalogCount = document.getElementById('homeCatalogCount');
     const catalogTableTotalBadge = document.getElementById('catalogTableTotalBadge');
+
+    // Column filter elements
+    const catalogColFilterRow = document.getElementById('catalogColFilterRow');
+    const colFilterCode = document.getElementById('colFilterCode');
+    const colFilterName = document.getElementById('colFilterName');
+    const colFilterBrand = document.getElementById('colFilterBrand');
+    const colFilterCategory = document.getElementById('colFilterCategory');
+    const colFilterCompanyPrice = document.getElementById('colFilterCompanyPrice');
+    const colFilterConsumerPrice = document.getElementById('colFilterConsumerPrice');
+    const colFilterBarcode = document.getElementById('colFilterBarcode');
+    const resetColFiltersBtn = document.getElementById('resetColFiltersBtn');
 
     const catalogPaginationBar = document.getElementById('catalogPaginationBar');
     const catalogPaginationInfo = document.getElementById('catalogPaginationInfo');
@@ -137,6 +155,277 @@ document.addEventListener('DOMContentLoaded', () => {
     let filteredCatalogProducts = [];
     let catalogCurrentPage = 1;
     let catalogPerPage = 50;
+    let catalogFilterDebounceTimer = null;
+
+    // Normalization helper for Persian & Arabic keyboards and digits
+    function normalizePersianText(str) {
+        if (!str) return '';
+        return String(str)
+            .toLowerCase()
+            .replace(/[\u064B-\u065F\u0670]/g, '')
+            .replace(/ي/g, 'ی')
+            .replace(/ك/g, 'ک')
+            .replace(/[\u0660-\u0669]/g, c => c.charCodeAt(0) - 0x0660)
+            .replace(/[\u06F0-\u06F9]/g, c => c.charCodeAt(0) - 0x06F0)
+            .trim();
+    }
+
+    // Flexible numeric comparator supporting >=, <=, >, <, ranges (min-max), exact and substring
+    function testNumericFilter(value, query) {
+        if (!query || !query.trim()) return true;
+        const cleanQ = normalizePersianText(query).replace(/[,،\s]/g, '');
+        const valNum = Number(value) || 0;
+
+        // Range: min-max (e.g. "10000-50000" or "10000:50000")
+        const rangeMatch = cleanQ.match(/^(\d+(?:\.\d+)?)[-:](\d+(?:\.\d+)?)$/);
+        if (rangeMatch) {
+            const min = parseFloat(rangeMatch[1]);
+            const max = parseFloat(rangeMatch[2]);
+            return valNum >= min && valNum <= max;
+        }
+
+        // Greater than or equal: >=50000 or >50000
+        if (cleanQ.startsWith('>=') || cleanQ.startsWith('=>')) {
+            const min = parseFloat(cleanQ.replace(/^(>=|=>)/, ''));
+            return !isNaN(min) ? valNum >= min : true;
+        }
+        if (cleanQ.startsWith('>')) {
+            const min = parseFloat(cleanQ.slice(1));
+            return !isNaN(min) ? valNum > min : true;
+        }
+
+        // Less than or equal: <=50000 or <50000
+        if (cleanQ.startsWith('<=') || cleanQ.startsWith('=<')) {
+            const max = parseFloat(cleanQ.replace(/^(<=|=<)/, ''));
+            return !isNaN(max) ? valNum <= max : true;
+        }
+        if (cleanQ.startsWith('<')) {
+            const max = parseFloat(cleanQ.slice(1));
+            return !isNaN(max) ? valNum < max : true;
+        }
+
+        // Exact match if starts with =
+        if (cleanQ.startsWith('=')) {
+            const exact = parseFloat(cleanQ.slice(1));
+            return !isNaN(exact) ? valNum === exact : true;
+        }
+
+        // Substring / digits match or value equals
+        const valStr = String(Math.round(valNum));
+        if (valStr.includes(cleanQ)) return true;
+
+        const numQ = parseFloat(cleanQ);
+        if (!isNaN(numQ) && valNum === numQ) return true;
+
+        return false;
+    }
+
+    function populateCatalogFilterDropdowns() {
+        if (!allCatalogProducts || allCatalogProducts.length === 0) return;
+
+        const brandSet = new Set();
+        const catSet = new Set();
+
+        allCatalogProducts.forEach(p => {
+            if (p.brand_name && p.brand_name.trim() && p.brand_name !== '—') {
+                brandSet.add(p.brand_name.trim());
+            }
+            if (p.category_name && p.category_name.trim() && p.category_name !== 'عمومی') {
+                catSet.add(p.category_name.trim());
+            }
+        });
+
+        if (catalogBrandFilter) {
+            const currentVal = catalogBrandFilter.value;
+            catalogBrandFilter.innerHTML = '<option value="">همه برندها</option>';
+            Array.from(brandSet).sort((a, b) => a.localeCompare(b, 'fa')).forEach(b => {
+                const opt = document.createElement('option');
+                opt.value = b;
+                opt.textContent = b;
+                catalogBrandFilter.appendChild(opt);
+            });
+            catalogBrandFilter.value = currentVal;
+        }
+
+        if (catalogCategoryFilter) {
+            const currentVal = catalogCategoryFilter.value;
+            catalogCategoryFilter.innerHTML = '<option value="">همه گروه‌ها</option>';
+            Array.from(catSet).sort((a, b) => a.localeCompare(b, 'fa')).forEach(c => {
+                const opt = document.createElement('option');
+                opt.value = c;
+                opt.textContent = c;
+                catalogCategoryFilter.appendChild(opt);
+            });
+            catalogCategoryFilter.value = currentVal;
+        }
+    }
+
+    function applyCatalogFilters() {
+        const generalQ = normalizePersianText(catalogSearchInput ? catalogSearchInput.value : '');
+        const brandVal = catalogBrandFilter ? catalogBrandFilter.value.trim() : '';
+        const catVal = catalogCategoryFilter ? catalogCategoryFilter.value.trim() : '';
+        const statusVal = catalogStatusFilter ? catalogStatusFilter.value : 'all';
+        const sortVal = catalogSortSelect ? catalogSortSelect.value : 'default';
+
+        // Column filters
+        const colCode = normalizePersianText(colFilterCode ? colFilterCode.value : '');
+        const colName = normalizePersianText(colFilterName ? colFilterName.value : '');
+        const colBrand = normalizePersianText(colFilterBrand ? colFilterBrand.value : '');
+        const colCat = normalizePersianText(colFilterCategory ? colFilterCategory.value : '');
+        const colCompPrice = colFilterCompanyPrice ? colFilterCompanyPrice.value.trim() : '';
+        const colConsPrice = colFilterConsumerPrice ? colFilterConsumerPrice.value.trim() : '';
+        const colBarcode = normalizePersianText(colFilterBarcode ? colFilterBarcode.value : '');
+
+        // Count active column filters and style inputs
+        let activeColCount = 0;
+        const colInputs = [
+            { el: colFilterCode, val: colCode },
+            { el: colFilterName, val: colName },
+            { el: colFilterBrand, val: colBrand },
+            { el: colFilterCategory, val: colCat },
+            { el: colFilterCompanyPrice, val: colCompPrice },
+            { el: colFilterConsumerPrice, val: colConsPrice },
+            { el: colFilterBarcode, val: colBarcode },
+        ];
+
+        colInputs.forEach(item => {
+            if (item.val) {
+                activeColCount++;
+                if (item.el) item.el.classList.add('has-value');
+            } else if (item.el) {
+                item.el.classList.remove('has-value');
+            }
+        });
+
+        if (activeColFiltersCount) {
+            if (activeColCount > 0) {
+                activeColFiltersCount.textContent = activeColCount.toLocaleString('fa-IR');
+                activeColFiltersCount.style.display = 'inline-flex';
+            } else {
+                activeColFiltersCount.style.display = 'none';
+            }
+        }
+
+        // Apply filters to all loaded products
+        filteredCatalogProducts = allCatalogProducts.filter(p => {
+            const pName = normalizePersianText(p.product_name);
+            const pCode = normalizePersianText(p.my_product_code);
+            const pBrand = normalizePersianText(p.brand_name);
+            const pCat = normalizePersianText(p.category_name);
+            const pBarcode = normalizePersianText(p.barcode);
+            const compPrice = Number(p.company_price) || 0;
+            const consPrice = Number(p.consumer_price) || 0;
+
+            // 1. General search across all fields
+            if (generalQ) {
+                const matchGen = pName.includes(generalQ) ||
+                    pCode.includes(generalQ) ||
+                    pBrand.includes(generalQ) ||
+                    pCat.includes(generalQ) ||
+                    pBarcode.includes(generalQ);
+                if (!matchGen) return false;
+            }
+
+            // 2. Brand select
+            if (brandVal && (p.brand_name || '').trim() !== brandVal) {
+                return false;
+            }
+
+            // 3. Category select
+            if (catVal && (p.category_name || '').trim() !== catVal) {
+                return false;
+            }
+
+            // 4. Status / mapping filter
+            if (statusVal === 'has_price' && compPrice <= 0) return false;
+            if (statusVal === 'zero_price' && compPrice > 0) return false;
+            if (statusVal === 'mapped' && !p.snap_product_code && !p.okala_product_code) return false;
+            if (statusVal === 'mapped_snapp' && !p.snap_product_code) return false;
+            if (statusVal === 'mapped_okala' && !p.okala_product_code) return false;
+            if (statusVal === 'mapped_both' && (!p.snap_product_code || !p.okala_product_code)) return false;
+            if (statusVal === 'unmapped' && (p.snap_product_code || p.okala_product_code)) return false;
+
+            // 5. Column-specific filters
+            if (colCode && !pCode.includes(colCode)) return false;
+            if (colName && !pName.includes(colName)) return false;
+            if (colBrand && !pBrand.includes(colBrand)) return false;
+            if (colCat && !pCat.includes(colCat)) return false;
+            if (colBarcode && !pBarcode.includes(colBarcode)) return false;
+            if (colCompPrice && !testNumericFilter(compPrice, colCompPrice)) return false;
+            if (colConsPrice && !testNumericFilter(consPrice, colConsPrice)) return false;
+
+            return true;
+        });
+
+        // 6. Sorting
+        if (sortVal === 'name_asc') {
+            filteredCatalogProducts.sort((a, b) => (a.product_name || '').localeCompare(b.product_name || '', 'fa'));
+        } else if (sortVal === 'name_desc') {
+            filteredCatalogProducts.sort((a, b) => (b.product_name || '').localeCompare(a.product_name || '', 'fa'));
+        } else if (sortVal === 'company_price_desc') {
+            filteredCatalogProducts.sort((a, b) => (Number(b.company_price) || 0) - (Number(a.company_price) || 0));
+        } else if (sortVal === 'company_price_asc') {
+            filteredCatalogProducts.sort((a, b) => (Number(a.company_price) || 0) - (Number(b.company_price) || 0));
+        } else if (sortVal === 'consumer_price_desc') {
+            filteredCatalogProducts.sort((a, b) => (Number(b.consumer_price) || 0) - (Number(a.consumer_price) || 0));
+        } else if (sortVal === 'consumer_price_asc') {
+            filteredCatalogProducts.sort((a, b) => (Number(a.consumer_price) || 0) - (Number(b.consumer_price) || 0));
+        } else {
+            // default sort by product code naturally
+            filteredCatalogProducts.sort((a, b) => String(a.my_product_code || '').localeCompare(String(b.my_product_code || ''), undefined, { numeric: true }));
+        }
+
+        // Update total badge
+        if (catalogTableTotalBadge) {
+            const isFiltered = filteredCatalogProducts.length !== allCatalogProducts.length;
+            if (isFiltered) {
+                catalogTableTotalBadge.textContent = `${filteredCatalogProducts.length.toLocaleString('fa-IR')} از ${allCatalogProducts.length.toLocaleString('fa-IR')} کالا`;
+            } else {
+                catalogTableTotalBadge.textContent = `${allCatalogProducts.length.toLocaleString('fa-IR')} کالا`;
+            }
+        }
+
+        catalogCurrentPage = 1;
+        renderPaginatedCatalog();
+    }
+
+    function triggerDebouncedCatalogFilter() {
+        clearTimeout(catalogFilterDebounceTimer);
+        catalogFilterDebounceTimer = setTimeout(() => {
+            applyCatalogFilters();
+        }, 180);
+    }
+
+    function resetColumnFiltersOnly() {
+        [
+            colFilterCode,
+            colFilterName,
+            colFilterBrand,
+            colFilterCategory,
+            colFilterCompanyPrice,
+            colFilterConsumerPrice,
+            colFilterBarcode
+        ].forEach(input => {
+            if (input) {
+                input.value = '';
+                input.classList.remove('has-value');
+            }
+        });
+        if (activeColFiltersCount) {
+            activeColFiltersCount.style.display = 'none';
+        }
+    }
+
+    function resetAllCatalogFilters() {
+        if (catalogSearchInput) catalogSearchInput.value = '';
+        if (catalogBrandFilter) catalogBrandFilter.value = '';
+        if (catalogCategoryFilter) catalogCategoryFilter.value = '';
+        if (catalogStatusFilter) catalogStatusFilter.value = 'all';
+        if (catalogSortSelect) catalogSortSelect.value = 'default';
+
+        resetColumnFiltersOnly();
+        applyCatalogFilters();
+    }
 
     async function loadInternalCatalog() {
         if (catalogTableBody) {
@@ -156,15 +445,13 @@ document.addEventListener('DOMContentLoaded', () => {
             const json = await res.json();
             if (json.status === 'success' && Array.isArray(json.data)) {
                 allCatalogProducts = json.data;
-                filteredCatalogProducts = allCatalogProducts;
 
                 const totalCount = allCatalogProducts.length;
                 const countText = `${totalCount.toLocaleString('fa-IR')} کالا`;
                 if (homeCatalogCount) homeCatalogCount.textContent = countText;
-                if (catalogTableTotalBadge) catalogTableTotalBadge.textContent = countText;
 
-                catalogCurrentPage = 1;
-                renderPaginatedCatalog();
+                populateCatalogFilterDropdowns();
+                applyCatalogFilters();
             }
         } catch (err) {
             console.error('Error loading catalog:', err);
@@ -185,6 +472,28 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (refreshCatalogBtn) {
         refreshCatalogBtn.addEventListener('click', loadInternalCatalog);
+    }
+
+    if (clearCatalogFiltersBtn) {
+        clearCatalogFiltersBtn.addEventListener('click', resetAllCatalogFilters);
+    }
+
+    if (resetColFiltersBtn) {
+        resetColFiltersBtn.addEventListener('click', () => {
+            resetColumnFiltersOnly();
+            applyCatalogFilters();
+        });
+    }
+
+    if (toggleCatalogColFiltersBtn && catalogColFilterRow) {
+        toggleCatalogColFiltersBtn.addEventListener('click', () => {
+            const isHidden = catalogColFilterRow.classList.toggle('is-hidden');
+            if (isHidden) {
+                toggleCatalogColFiltersBtn.classList.remove('active');
+            } else {
+                toggleCatalogColFiltersBtn.classList.add('active');
+            }
+        });
     }
 
     if (catalogPerPageSelect) {
@@ -216,23 +525,37 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    // General filter listeners
     if (catalogSearchInput) {
-        catalogSearchInput.addEventListener('input', (e) => {
-            const q = e.target.value.trim().toLowerCase();
-            if (!q) {
-                filteredCatalogProducts = allCatalogProducts;
-            } else {
-                filteredCatalogProducts = allCatalogProducts.filter(p =>
-                    (p.product_name && p.product_name.toLowerCase().includes(q)) ||
-                    (p.my_product_code && p.my_product_code.toLowerCase().includes(q)) ||
-                    (p.brand_name && p.brand_name.toLowerCase().includes(q)) ||
-                    (p.barcode && p.barcode.toLowerCase().includes(q))
-                );
-            }
-            catalogCurrentPage = 1;
-            renderPaginatedCatalog();
-        });
+        catalogSearchInput.addEventListener('input', triggerDebouncedCatalogFilter);
     }
+    if (catalogBrandFilter) {
+        catalogBrandFilter.addEventListener('change', applyCatalogFilters);
+    }
+    if (catalogCategoryFilter) {
+        catalogCategoryFilter.addEventListener('change', applyCatalogFilters);
+    }
+    if (catalogStatusFilter) {
+        catalogStatusFilter.addEventListener('change', applyCatalogFilters);
+    }
+    if (catalogSortSelect) {
+        catalogSortSelect.addEventListener('change', applyCatalogFilters);
+    }
+
+    // Column filter input listeners
+    [
+        colFilterCode,
+        colFilterName,
+        colFilterBrand,
+        colFilterCategory,
+        colFilterCompanyPrice,
+        colFilterConsumerPrice,
+        colFilterBarcode
+    ].forEach(input => {
+        if (input) {
+            input.addEventListener('input', triggerDebouncedCatalogFilter);
+        }
+    });
 
     function scrollToCatalogTop() {
         const table = document.getElementById('internalCatalogTable');
@@ -2721,6 +3044,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const btnPauseAutoMatcher = document.getElementById('btnPauseAutoMatcher');
     const btnResetAutoMatchCursor = document.getElementById('btnResetAutoMatchCursor');
     const autoMatchCursorText = document.getElementById('autoMatchCursorText');
+    const autoMatchCategorySelect = document.getElementById('autoMatchCategorySelect');
+    const autoMatchBrandSelect = document.getElementById('autoMatchBrandSelect');
     const autoMatchBatchLimit = document.getElementById('autoMatchBatchLimit');
     const autoMatchProgressWrap = document.getElementById('autoMatchProgressWrap');
     const autoMatchProgressFill = document.getElementById('autoMatchProgressFill');
@@ -2739,6 +3064,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const autoMatchState = {
         offset: 0,
         totalUnmapped: 0,
+        selectedCategory: '',
+        selectedBrand: '',
         isContinuous: false,
         stopRequested: false,
         sessionEvaluatedCodes: new Set(),
@@ -2758,20 +3085,123 @@ document.addEventListener('DOMContentLoaded', () => {
         const limit = parseInt(autoMatchBatchLimit ? autoMatchBatchLimit.value : '10', 10) || 10;
         const from = autoMatchState.offset + 1;
         const to = autoMatchState.offset + limit;
+
+        const filterLabels = [];
+        if (autoMatchState.selectedCategory) {
+            const shortCat = autoMatchState.selectedCategory.split('>').pop().trim();
+            filterLabels.push(`گروه: ${shortCat}`);
+        }
+        if (autoMatchState.selectedBrand) {
+            filterLabels.push(`برند: ${autoMatchState.selectedBrand}`);
+        }
+        const filterSuffix = filterLabels.length > 0 ? ` (${filterLabels.join(' | ')})` : '';
+
         if (autoMatchState.totalUnmapped > 0) {
-            autoMatchCursorText.textContent = `کالای ${from.toLocaleString('fa-IR')} تا ${Math.min(to, autoMatchState.totalUnmapped).toLocaleString('fa-IR')} از ${autoMatchState.totalUnmapped.toLocaleString('fa-IR')}`;
+            autoMatchCursorText.textContent = `کالای ${from.toLocaleString('fa-IR')} تا ${Math.min(to, autoMatchState.totalUnmapped).toLocaleString('fa-IR')} از ${autoMatchState.totalUnmapped.toLocaleString('fa-IR')}${filterSuffix}`;
+        } else if (filterLabels.length > 0) {
+            autoMatchCursorText.textContent = `۰ کالا برای تطبیق${filterSuffix}`;
         } else {
             autoMatchCursorText.textContent = `کالای ${from.toLocaleString('fa-IR')} تا ${to.toLocaleString('fa-IR')}`;
         }
     }
 
+    async function loadAutoMatchFilterOptions() {
+        try {
+            const res = await fetch('api/index.php?route=automatch-filters');
+            const json = await res.json();
+            if (json.status === 'success') {
+                if (autoMatchCategorySelect && Array.isArray(json.categories)) {
+                    const currentCat = autoMatchCategorySelect.value;
+                    autoMatchCategorySelect.innerHTML = '<option value="">همه گروه‌ها (کل کاتالوگ)</option>';
+                    json.categories.forEach(cat => {
+                        const opt = document.createElement('option');
+                        opt.value = cat;
+                        opt.textContent = cat;
+                        autoMatchCategorySelect.appendChild(opt);
+                    });
+                    autoMatchCategorySelect.value = currentCat;
+                }
+
+                if (autoMatchBrandSelect && Array.isArray(json.brands)) {
+                    const currentBrand = autoMatchBrandSelect.value;
+                    autoMatchBrandSelect.innerHTML = '<option value="">همه برندها</option>';
+                    json.brands.forEach(b => {
+                        const opt = document.createElement('option');
+                        opt.value = b;
+                        opt.textContent = b;
+                        autoMatchBrandSelect.appendChild(opt);
+                    });
+                    autoMatchBrandSelect.value = currentBrand;
+                }
+
+                if (typeof json.total_unmapped === 'number') {
+                    autoMatchState.totalUnmapped = json.total_unmapped;
+                    updateAutoMatchCursorUI();
+                }
+            }
+        } catch (e) {
+            console.error('Error loading automatch filters:', e);
+        }
+    }
+
+    async function onAutoMatchFilterChange() {
+        if (autoMatchState.isContinuous) {
+            showToast('ابتدا پردازش پیوسته را متوقف کنید.', 'warning');
+            return;
+        }
+
+        autoMatchState.selectedCategory = autoMatchCategorySelect ? autoMatchCategorySelect.value.trim() : '';
+        autoMatchState.selectedBrand = autoMatchBrandSelect ? autoMatchBrandSelect.value.trim() : '';
+        autoMatchState.offset = 0;
+        autoMatchState.sessionEvaluatedCodes.clear();
+        autoMatchState.cumulativeMetrics = {
+            total_evaluated: 0,
+            auto_matched_count: 0,
+            review_required_count: 0,
+            not_found_count: 0,
+            auto_matched: [],
+            review_required: [],
+            not_found: [],
+        };
+
+        if (autoMatchMetricsWrap) autoMatchMetricsWrap.style.display = 'none';
+        if (autoMatchReviewQueueSection) autoMatchReviewQueueSection.style.display = 'none';
+        if (autoMatchSuccessSection) autoMatchSuccessSection.style.display = 'none';
+
+        try {
+            const params = new URLSearchParams({
+                route: 'run-batch-automatch',
+                info: '1',
+                category: autoMatchState.selectedCategory,
+                brand: autoMatchState.selectedBrand
+            });
+            const res = await fetch(`api/index.php?${params.toString()}`);
+            const json = await res.json();
+            if (json.status === 'success' && typeof json.total_unmapped === 'number') {
+                autoMatchState.totalUnmapped = json.total_unmapped;
+            }
+        } catch (e) {
+            console.error('Error fetching unmapped count:', e);
+        }
+
+        updateAutoMatchCursorUI();
+    }
+
     if (autoMatchBatchLimit) {
         autoMatchBatchLimit.addEventListener('change', updateAutoMatchCursorUI);
     }
+    if (autoMatchCategorySelect) {
+        autoMatchCategorySelect.addEventListener('change', onAutoMatchFilterChange);
+    }
+    if (autoMatchBrandSelect) {
+        autoMatchBrandSelect.addEventListener('change', onAutoMatchFilterChange);
+    }
+
+    loadAutoMatchFilterOptions();
     updateAutoMatchCursorUI();
 
     if (btnResetAutoMatchCursor) {
-        btnResetAutoMatchCursor.addEventListener('click', () => {
+        btnResetAutoMatchCursor.addEventListener('click', async () => {
             if (autoMatchState.isContinuous) {
                 showToast('ابتدا پردازش پیوسته را متوقف کنید.', 'warning');
                 return;
@@ -2787,11 +3217,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 review_required: [],
                 not_found: [],
             };
-            updateAutoMatchCursorUI();
             if (autoMatchMetricsWrap) autoMatchMetricsWrap.style.display = 'none';
             if (autoMatchReviewQueueSection) autoMatchReviewQueueSection.style.display = 'none';
             if (autoMatchSuccessSection) autoMatchSuccessSection.style.display = 'none';
-            showToast('موقعیت و آمارهای تطبیق خودکار به ابتدای کاتالوگ بازنشانی شد.', 'info');
+
+            await onAutoMatchFilterChange();
+            showToast('موقعیت و آمارهای تطبیق خودکار به ابتدای فیلتر بازنشانی شد.', 'info');
         });
     }
 
@@ -2829,7 +3260,10 @@ document.addEventListener('DOMContentLoaded', () => {
         if (autoMatchProgressStatus) {
             const startNum = (autoMatchState.offset + 1).toLocaleString('fa-IR');
             const endNum = (autoMatchState.offset + limit).toLocaleString('fa-IR');
-            autoMatchProgressStatus.textContent = `در حال استعلام هوشمند کالاهای ${startNum} تا ${endNum} از اسنپ و اکالا...`;
+            let targetLabel = '';
+            if (autoMatchState.selectedBrand) targetLabel += ` برند ${autoMatchState.selectedBrand}`;
+            if (autoMatchState.selectedCategory) targetLabel += ` (${autoMatchState.selectedCategory.split('>').pop().trim()})`;
+            autoMatchProgressStatus.textContent = `در حال استعلام هوشمند کالاهای ${startNum} تا ${endNum}${targetLabel} از اسنپ و اکالا...`;
         }
 
         clearInterval(autoMatchInterval);
@@ -2851,6 +3285,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 body: JSON.stringify({
                     limit: limit,
                     offset: autoMatchState.offset,
+                    category: autoMatchState.selectedCategory,
+                    brand: autoMatchState.selectedBrand,
                     exclude_codes: Array.from(autoMatchState.sessionEvaluatedCodes)
                 })
             });

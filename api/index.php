@@ -663,12 +663,27 @@ try {
         // Route: run-batch-automatch (Intelligent Auto-Matcher with Review Queue)
         // ==========================================
         case 'run-batch-automatch':
-            $batchLimit = max(1, min(100, (int) ($_GET['limit'] ?? $requestData['limit'] ?? 10)));
-            $offset = max(0, (int) ($_GET['offset'] ?? $requestData['offset'] ?? 0));
-            $excludeCodes = is_array($requestData['exclude_codes'] ?? null) ? $requestData['exclude_codes'] : [];
+            $batchLimit    = max(1, min(100, (int) ($_GET['limit'] ?? $requestData['limit'] ?? 10)));
+            $offset        = max(0, (int) ($_GET['offset'] ?? $requestData['offset'] ?? 0));
+            $excludeCodes  = is_array($requestData['exclude_codes'] ?? null) ? $requestData['exclude_codes'] : [];
             $specificCodes = $requestData['product_codes'] ?? null;
+            $category      = trim((string) ($requestData['category'] ?? $_GET['category'] ?? ''));
+            $brand         = trim((string) ($requestData['brand'] ?? $_GET['brand'] ?? ''));
+            $infoOnly      = isset($_GET['info']) || !empty($requestData['info']);
 
-            $totalUnmapped = $dataStore->getUnmappedProductsCount($excludeCodes);
+            $totalUnmapped = $dataStore->getUnmappedProductsCount($excludeCodes, $category, $brand);
+
+            if ($infoOnly) {
+                echo json_encode([
+                    'status'         => 'success',
+                    'total_unmapped' => $totalUnmapped,
+                    'offset'         => $offset,
+                    'limit'          => $batchLimit,
+                    'category'       => $category,
+                    'brand'          => $brand,
+                ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+                break;
+            }
 
             $targetProducts = [];
             if (is_array($specificCodes) && !empty($specificCodes)) {
@@ -679,7 +694,7 @@ try {
                     }
                 }
             } else {
-                $targetProducts = $dataStore->getUnmappedProducts($batchLimit, $offset, $excludeCodes);
+                $targetProducts = $dataStore->getUnmappedProducts($batchLimit, $offset, $excludeCodes, $category, $brand);
             }
 
             if (empty($targetProducts)) {
@@ -689,6 +704,8 @@ try {
                     'total_evaluated'    => 0,
                     'offset'             => $offset,
                     'limit'              => $batchLimit,
+                    'category'           => $category,
+                    'brand'              => $brand,
                     'total_unmapped'     => $totalUnmapped,
                     'has_more'           => false,
                     'next_offset'        => $offset,
@@ -706,7 +723,7 @@ try {
 
             $countInBatch = count($targetProducts);
             $nextOffset = $offset + $countInBatch;
-            $remaining = max(0, $totalUnmapped - $countInBatch);
+            $remaining = max(0, $totalUnmapped - $nextOffset);
             $hasMore = ($countInBatch === $batchLimit && $remaining > 0);
 
             echo json_encode(array_merge([
@@ -714,11 +731,31 @@ try {
                 'message'            => 'ارزیابی خودکار دسته‌جمعی با موفقیت به پایان رسید.',
                 'offset'             => $offset,
                 'limit'              => $batchLimit,
+                'category'           => $category,
+                'brand'              => $brand,
                 'total_unmapped'     => $totalUnmapped,
                 'evaluated_in_batch' => $countInBatch,
                 'next_offset'        => $nextOffset,
                 'has_more'           => $hasMore,
             ], $autoResults), JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+            break;
+
+        // ==========================================
+        // Route: automatch-filters (Brand & Category options for Auto-Matcher)
+        // ==========================================
+        case 'automatch-filters':
+            $brands = $dataStore->getInternalBrands();
+            $categories = $dataStore->getInternalCategories();
+            $category = trim((string)($_GET['category'] ?? $requestData['category'] ?? ''));
+            $brand = trim((string)($_GET['brand'] ?? $requestData['brand'] ?? ''));
+            $totalUnmapped = $dataStore->getUnmappedProductsCount([], $category, $brand);
+
+            echo json_encode([
+                'status'         => 'success',
+                'brands'         => $brands,
+                'categories'     => $categories,
+                'total_unmapped' => $totalUnmapped,
+            ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
             break;
 
         // ==========================================

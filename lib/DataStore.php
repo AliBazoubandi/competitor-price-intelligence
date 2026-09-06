@@ -307,7 +307,7 @@ class DataStore
      * @param array<string> $excludeCodes Product codes to exclude (e.g. already evaluated)
      * @return array<int, array<string, mixed>>
      */
-    public function getUnmappedProducts(int $limit = 25, int $offset = 0, array $excludeCodes = []): array
+    public function getUnmappedProducts(int $limit = 25, int $offset = 0, array $excludeCodes = [], string $category = '', string $brand = ''): array
     {
         if (!$this->isHealthy()) {
             return [];
@@ -326,6 +326,39 @@ class DataStore
                 $where .= " AND m.my_product_code NOT IN ($placeholders)";
                 $types .= str_repeat('s', count($filteredCodes));
                 $params = array_merge($params, $filteredCodes);
+            }
+        }
+
+        if ($category !== '') {
+            $c1 = str_replace(['ي', 'ك'], ['ی', 'ک'], $category);
+            $c2 = str_replace(['ی', 'ک'], ['ي', 'ك'], $category);
+            if ($c1 === $c2) {
+                $where .= " AND (m.category_name = ? OR m.category_name LIKE ?)";
+                $types .= 'ss';
+                $params[] = $c1;
+                $params[] = $c1 . ' > %';
+            } else {
+                $where .= " AND (m.category_name = ? OR m.category_name = ? OR m.category_name LIKE ? OR m.category_name LIKE ?)";
+                $types .= 'ssss';
+                $params[] = $c1;
+                $params[] = $c2;
+                $params[] = $c1 . ' > %';
+                $params[] = $c2 . ' > %';
+            }
+        }
+
+        if ($brand !== '') {
+            $b1 = str_replace(['ي', 'ك'], ['ی', 'ک'], $brand);
+            $b2 = str_replace(['ی', 'ک'], ['ي', 'ك'], $brand);
+            if ($b1 === $b2) {
+                $where .= " AND m.brand_name = ?";
+                $types .= 's';
+                $params[] = $b1;
+            } else {
+                $where .= " AND (m.brand_name = ? OR m.brand_name = ?)";
+                $types .= 'ss';
+                $params[] = $b1;
+                $params[] = $b2;
             }
         }
 
@@ -364,9 +397,11 @@ class DataStore
      * Get total count of unmapped products in catalog
      *
      * @param array<string> $excludeCodes Optional product codes to exclude
+     * @param string $category Optional category name filter
+     * @param string $brand Optional brand name filter
      * @return int
      */
-    public function getUnmappedProductsCount(array $excludeCodes = []): int
+    public function getUnmappedProductsCount(array $excludeCodes = [], string $category = '', string $brand = ''): int
     {
         if (!$this->isHealthy()) {
             return 0;
@@ -388,6 +423,39 @@ class DataStore
             }
         }
 
+        if ($category !== '') {
+            $c1 = str_replace(['ي', 'ك'], ['ی', 'ک'], $category);
+            $c2 = str_replace(['ی', 'ک'], ['ي', 'ك'], $category);
+            if ($c1 === $c2) {
+                $where .= " AND (m.category_name = ? OR m.category_name LIKE ?)";
+                $types .= 'ss';
+                $params[] = $c1;
+                $params[] = $c1 . ' > %';
+            } else {
+                $where .= " AND (m.category_name = ? OR m.category_name = ? OR m.category_name LIKE ? OR m.category_name LIKE ?)";
+                $types .= 'ssss';
+                $params[] = $c1;
+                $params[] = $c2;
+                $params[] = $c1 . ' > %';
+                $params[] = $c2 . ' > %';
+            }
+        }
+
+        if ($brand !== '') {
+            $b1 = str_replace(['ي', 'ك'], ['ی', 'ک'], $brand);
+            $b2 = str_replace(['ی', 'ک'], ['ي', 'ك'], $brand);
+            if ($b1 === $b2) {
+                $where .= " AND m.brand_name = ?";
+                $types .= 's';
+                $params[] = $b1;
+            } else {
+                $where .= " AND (m.brand_name = ? OR m.brand_name = ?)";
+                $types .= 'ss';
+                $params[] = $b1;
+                $params[] = $b2;
+            }
+        }
+
         $sql = "SELECT COUNT(*) as cnt FROM product_mapping m WHERE {$where}";
         $stmt = $this->conn->prepare($sql);
         if (!$stmt) {
@@ -400,6 +468,48 @@ class DataStore
         $res = $stmt->get_result()->fetch_assoc();
         $stmt->close();
         return (int)($res['cnt'] ?? 0);
+    }
+
+    /**
+     * Get unique non-empty internal brands from catalog
+     *
+     * @return array<string>
+     */
+    public function getInternalBrands(): array
+    {
+        if (!$this->isHealthy()) {
+            return [];
+        }
+        $res = $this->conn->query("SELECT DISTINCT brand_name FROM product_mapping WHERE brand_name IS NOT NULL AND brand_name != '' AND brand_name != '—' ORDER BY brand_name ASC");
+        if (!$res) {
+            return [];
+        }
+        $brands = [];
+        while ($row = $res->fetch_assoc()) {
+            $brands[] = $row['brand_name'];
+        }
+        return $brands;
+    }
+
+    /**
+     * Get unique non-empty internal categories from catalog
+     *
+     * @return array<string>
+     */
+    public function getInternalCategories(): array
+    {
+        if (!$this->isHealthy()) {
+            return [];
+        }
+        $res = $this->conn->query("SELECT DISTINCT category_name FROM product_mapping WHERE category_name IS NOT NULL AND category_name != '' AND category_name != 'عمومی' ORDER BY category_name ASC");
+        if (!$res) {
+            return [];
+        }
+        $cats = [];
+        while ($row = $res->fetch_assoc()) {
+            $cats[] = $row['category_name'];
+        }
+        return $cats;
     }
 
     /**

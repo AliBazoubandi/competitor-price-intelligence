@@ -10,5 +10,23 @@
         "snap_product_code": null,
         "okala_product_code": "191885",
         "updated_at": "2026-09-03 09:36:11"
+    },
+    "9904470": {
+        "my_product_code": "9904470",
+        "snap_product_code": "15000096",
+        "okala_product_code": null,
+        "updated_at": "2026-09-06 07:10:29"
+    },
+    "9905122": {
+        "my_product_code": "9905122",
+        "snap_product_code": "15000096",
+        "okala_product_code": null,
+        "updated_at": "2026-09-06 07:10:29"
+    },
+    "P1012": {
+        "my_product_code": "P1012",
+        "snap_product_code": "6917329",
+        "okala_product_code": "189261",
+        "updated_at": "2026-09-06 07:10:29"
     }
 }
