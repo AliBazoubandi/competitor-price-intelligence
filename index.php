@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@100..900&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/main.css?v=<?= time() ?>">
+    <link rel="stylesheet" href="css/main.css?v=<?= filemtime(__DIR__ . '/css/main.css') ?>">
 </head>
 <body>
     <div class="app-container">
@@ -56,7 +56,7 @@
                             <div class="card-icon card-logo-icon">
                                 <img src="assests/Erp.png" alt="ERP Logo" class="card-logo-img">
                             </div>
-                            <span class="card-badge badge-emerald" id="homeCatalogCount">۴٬۴۲۴ کالا</span>
+                            <span class="card-badge badge-emerald" id="homeCatalogCount">— کالا</span>
                         </div>
                         <h3 class="card-title">قیمت‌های ما</h3>
                         <p class="card-desc">مشاهده کامل کاتالوگ کالاها، کد کالا، بارکد، قیمت فروش شرکت و قیمت مصرف‌کننده.</p>
@@ -314,22 +314,28 @@
                     </div>
                 </div>
                 <div class="header-actions">
+                    <span class="card-badge badge-snapp" id="snappCatalogTotalBadge">۰ کالا</span>
+                    <button class="btn btn-primary" id="openManualSnappProductBtn" title="ثبت دستی کالای جدید در کاتالوگ اسنپ">
+                        <span>➕</span> افزودن دستی کالا
+                    </button>
+                    <button class="btn btn-secondary" id="openSnappBranchesBtn" title="مدیریت، بررسی کد و کشف خودکار شعب اسنپ اکسپرس">
+                        <span>📍</span> شعب اسنپ
+                    </button>
                     <button class="btn btn-secondary" id="syncSnappCatalogBtn" title="همگام‌سازی دسته‌ای کاتالوگ اسنپ با پایگاه داده">
                         <img src="assests/update.png" alt="همگام‌سازی" class="btn-icon-img"> همگام‌سازی با اسنپ
                     </button>
                     <button class="btn btn-secondary" id="snappToggleLiveSearchBtn" title="جستجوی زنده در اسنپ مارکت">
                         <span>🔎</span> استعلام زنده جدید
                     </button>
-                    <span class="card-badge badge-snapp" id="snappCatalogTotalBadge">۰ کالا</span>
                 </div>
             </div>
 
             <!-- Cron & Multi-City Sync Banner -->
             <div class="cron-status-banner">
                 <div class="cron-banner-left">
-                    <span class="cron-pulse-dot"></span>
-                    <span class="cron-banner-title">زمان‌بندی خودکار فعال است (روزانه ۱۰:۰۰ صبح)</span>
-                    <span class="cron-cities-tag">🏙️ پوشش شهرهای: تهران، مشهد، اصفهان، شیراز، تبریز</span>
+                    <span class="cron-pulse-dot" id="snappCronPulseDot"></span>
+                    <span class="cron-banner-title" id="snappCronScheduleTitle">زمان‌بندی خودکار: در حال بررسی...</span>
+                    <span class="cron-cities-tag" id="snappCronCitiesTag">🏙️ پوشش شهرهای: تهران، مشهد، اصفهان، شیراز، تبریز</span>
                 </div>
                 <div class="cron-banner-right">
                     <span class="cron-last-run" id="snappCronLastRun">آخرین اجرا: در حال دریافت...</span>
@@ -435,9 +441,10 @@
 
                     <select id="snappSortSelect" class="comp-filter-select">
                         <option value="updated_at:desc">جدیدترین استعلام</option>
-                        <option value="discounted_price:asc">ارزان‌ترین قیمت</option>
-                        <option value="discounted_price:desc">گران‌ترین قیمت</option>
-                        <option value="discount_percentage:desc">بیشترین تخفیف</option>
+                        <option value="min_price:asc">کمترین حداقل قیمت</option>
+                        <option value="max_price:desc">بیشترین حداکثر قیمت</option>
+                        <option value="max_discount_percentage:desc">بیشترین تخفیف</option>
+                        <option value="shops_count:desc">بیشترین تعداد فروشگاه</option>
                         <option value="title:asc">نام کالا (الفبا)</option>
                     </select>
 
@@ -456,16 +463,16 @@
                     <table class="custom-table" id="snappCatalogTable">
                         <thead>
                             <tr>
-                                <th style="width: 55px; min-width: 55px;">تصویر</th>
-                                <th style="width: 110px; min-width: 110px;">کد کالا در اسنپ</th>
-                                <th style="min-width: 280px; max-width: 380px;">نام و عنوان کالا در اسنپ</th>
-                                <th style="width: 110px; min-width: 110px;">برند</th>
-                                <th style="width: 125px; min-width: 125px;">قیمت پایه اسنپ</th>
-                                <th style="width: 135px; min-width: 135px;">قیمت نهایی با تخفیف</th>
-                                <th style="width: 90px; min-width: 90px;">درصد تخفیف</th>
-                                <th style="width: 100px; min-width: 100px;">وضعیت موجودی</th>
-                                <th style="width: 130px; min-width: 130px;">آخرین استعلام</th>
-                                <th style="width: 165px; min-width: 165px;">عملیات و تاریخچه</th>
+                                <th style="width: 52px; min-width: 52px;">تصویر</th>
+                                <th style="width: 92px; min-width: 92px;">کد کالا</th>
+                                <th style="min-width: 210px;">نام و فروشگاه‌های کالا</th>
+                                <th style="width: 88px; min-width: 88px;">برند</th>
+                                <th style="width: 122px; min-width: 122px;">حداقل قیمت</th>
+                                <th style="width: 122px; min-width: 122px;">حداکثر قیمت</th>
+                                <th style="width: 78px; min-width: 78px;">تخفیف</th>
+                                <th style="width: 86px; min-width: 86px;">موجودی</th>
+                                <th style="width: 112px; min-width: 112px;">آخرین استعلام</th>
+                                <th style="width: 138px; min-width: 138px;">عملیات</th>
                             </tr>
                         </thead>
                         <tbody id="snappCatalogTableBody">
@@ -522,22 +529,28 @@
                     </div>
                 </div>
                 <div class="header-actions">
+                    <span class="card-badge badge-okala" id="okalaCatalogTotalBadge">۰ کالا</span>
+                    <button class="btn btn-primary" id="openManualOkalaProductBtn" style="background: var(--color-okala);" title="ثبت دستی کالای جدید در کاتالوگ اکالا">
+                        <span>➕</span> افزودن دستی کالا
+                    </button>
+                    <button class="btn btn-secondary" id="openOkalaBranchesBtn" title="مدیریت، بررسی کد و کشف خودکار شعب اکالا">
+                        <span>📍</span> شعب اکالا
+                    </button>
                     <button class="btn btn-secondary" id="syncOkalaCatalogBtn" title="همگام‌سازی دسته‌ای کاتالوگ اکالا با پایگاه داده">
                         <img src="assests/update.png" alt="همگام‌سازی" class="btn-icon-img"> همگام‌سازی با اکالا
                     </button>
                     <button class="btn btn-secondary" id="okalaToggleLiveSearchBtn" title="جستجوی زنده در اکالا">
                         <span>🔎</span> استعلام زنده جدید
                     </button>
-                    <span class="card-badge badge-okala" id="okalaCatalogTotalBadge">۰ کالا</span>
                 </div>
             </div>
 
             <!-- Cron & Multi-Store Sync Banner -->
             <div class="cron-status-banner">
                 <div class="cron-banner-left">
-                    <span class="cron-pulse-dot"></span>
-                    <span class="cron-banner-title">زمان‌بندی خودکار فعال است (روزانه ۱۰:۰۰ صبح)</span>
-                    <span class="cron-cities-tag">🏬 پوشش شعب: هایپرفامیلی، افق کوروش مشهد و تهران</span>
+                    <span class="cron-pulse-dot" id="okalaCronPulseDot"></span>
+                    <span class="cron-banner-title" id="okalaCronScheduleTitle">زمان‌بندی خودکار: در حال بررسی...</span>
+                    <span class="cron-cities-tag" id="okalaCronCitiesTag">🏬 پوشش شعب: هایپرفامیلی، افق کوروش مشهد و شیراز</span>
                 </div>
                 <div class="cron-banner-right">
                     <span class="cron-last-run" id="okalaCronLastRun">آخرین اجرا: در حال دریافت...</span>
@@ -643,9 +656,10 @@
 
                     <select id="okalaSortSelect" class="comp-filter-select">
                         <option value="updated_at:desc">جدیدترین استعلام</option>
-                        <option value="discounted_price:asc">ارزان‌ترین قیمت</option>
-                        <option value="discounted_price:desc">گران‌ترین قیمت</option>
-                        <option value="discount_percentage:desc">بیشترین تخفیف</option>
+                        <option value="min_price:asc">کمترین حداقل قیمت</option>
+                        <option value="max_price:desc">بیشترین حداکثر قیمت</option>
+                        <option value="max_discount_percentage:desc">بیشترین تخفیف</option>
+                        <option value="shops_count:desc">بیشترین تعداد شعبه</option>
                         <option value="title:asc">نام کالا (الفبا)</option>
                     </select>
 
@@ -664,16 +678,16 @@
                     <table class="custom-table" id="okalaCatalogTable">
                         <thead>
                             <tr>
-                                <th style="width: 55px; min-width: 55px;">تصویر</th>
-                                <th style="width: 110px; min-width: 110px;">کد کالا در اکالا</th>
-                                <th style="min-width: 280px; max-width: 380px;">نام و عنوان کالا در اکالا</th>
-                                <th style="width: 110px; min-width: 110px;">برند</th>
-                                <th style="width: 125px; min-width: 125px;">قیمت پایه اکالا</th>
-                                <th style="width: 135px; min-width: 135px;">قیمت نهایی با تخفیف</th>
-                                <th style="width: 90px; min-width: 90px;">درصد تخفیف</th>
-                                <th style="width: 100px; min-width: 100px;">وضعیت موجودی</th>
-                                <th style="width: 130px; min-width: 130px;">آخرین استعلام</th>
-                                <th style="width: 165px; min-width: 165px;">عملیات و تاریخچه</th>
+                                <th style="width: 52px; min-width: 52px;">تصویر</th>
+                                <th style="width: 92px; min-width: 92px;">کد کالا</th>
+                                <th style="min-width: 210px;">نام و شعب کالا در اکالا</th>
+                                <th style="width: 88px; min-width: 88px;">برند</th>
+                                <th style="width: 122px; min-width: 122px;">حداقل قیمت</th>
+                                <th style="width: 122px; min-width: 122px;">حداکثر قیمت</th>
+                                <th style="width: 78px; min-width: 78px;">تخفیف</th>
+                                <th style="width: 86px; min-width: 86px;">موجودی</th>
+                                <th style="width: 112px; min-width: 112px;">آخرین استعلام</th>
+                                <th style="width: 138px; min-width: 138px;">عملیات</th>
                             </tr>
                         </thead>
                         <tbody id="okalaCatalogTableBody">
@@ -1985,6 +1999,15 @@
                                 <div class="cdm-diff-desc" id="cdmDiffDesc">—</div>
                             </div>
 
+                            <!-- Multi-Shop Price Breakdown inside Detail Modal -->
+                            <div class="cdm-offers-panel" id="cdmOffersPanel" style="display: none;">
+                                <div class="cdm-offers-header">
+                                    <span>🏪 قیمت در تمام فروشگاه‌های رقیب</span>
+                                    <span class="shop-count-pill" id="cdmOffersCountBadge">۰ فروشگاه</span>
+                                </div>
+                                <div class="cdm-offers-list" id="cdmOffersList"></div>
+                            </div>
+
                             <!-- Update Timestamp -->
                             <div class="cdm-meta-footer">
                                 <span>🕒 آخرین زمان ثبت / استعلام: <strong id="cdmUpdatedAt">—</strong></span>
@@ -2020,7 +2043,7 @@
                     <!-- Product Header in History Modal -->
                     <div class="cph-product-header">
                         <div class="cph-img-box" id="cphmImageBox">
-                            <img src="" alt="تصویر کالا" id="cphmProductImage" class="cph-img" onerror="this.onerror=null; this.parentElement.innerHTML='<span class=\'no-img\'>📦</span>';">
+                            <img src="assests/website-snap.png" alt="تصویر کالا" id="cphmProductImage" class="cph-img">
                         </div>
                         <div class="cph-meta-box">
                             <div class="cph-tags-row">
@@ -2049,20 +2072,50 @@
                     <!-- History KPI Stats Row -->
                     <div class="cph-stats-grid">
                         <div class="cph-stat-card">
-                            <span class="cph-stat-label">کمترین قیمت ثبت‌شده</span>
+                            <span class="cph-stat-label">کمترین قیمت (فروشگاه‌ها)</span>
                             <span class="cph-stat-val val-min" id="cphmMinPrice">—</span>
                         </div>
                         <div class="cph-stat-card">
-                            <span class="cph-stat-label">بیشترین قیمت ثبت‌شده</span>
+                            <span class="cph-stat-label">بیشترین قیمت (فروشگاه‌ها)</span>
                             <span class="cph-stat-val val-max" id="cphmMaxPrice">—</span>
                         </div>
                         <div class="cph-stat-card">
-                            <span class="cph-stat-label">میانگین قیمت</span>
+                            <span class="cph-stat-label">میانگین قیمت فروشگاه‌ها</span>
                             <span class="cph-stat-val" id="cphmAvgPrice">—</span>
                         </div>
                         <div class="cph-stat-card">
-                            <span class="cph-stat-label">تعداد دفعات ثبت</span>
-                            <span class="cph-stat-val val-count" id="cphmTotalPoints">۰ بار</span>
+                            <span class="cph-stat-label">فروشگاه‌های فعال / سوابق</span>
+                            <span class="cph-stat-val val-count" id="cphmTotalPoints">۰ مورد</span>
+                        </div>
+                    </div>
+
+                    <!-- Per-Shop Prices & Discounts Section -->
+                    <div class="cph-timeline-section cph-offers-section" id="cphmOffersSection">
+                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;">
+                            <h4 class="cph-section-title" style="margin-bottom: 0;">🏪 مقایسه قیمت و تخفیف این کالا در همه فروشگاه‌ها</h4>
+                            <span class="shop-count-pill" id="cphmShopsCountBadge">۰ فروشگاه</span>
+                        </div>
+                        <div class="table-responsive cph-table-wrap" style="margin-top: 0.65rem;">
+                            <table class="custom-table cph-table" id="cphmOffersTable">
+                                <thead>
+                                    <tr>
+                                        <th style="width: 45px;">رتبه</th>
+                                        <th>فروشگاه / شعبه</th>
+                                        <th>شهر</th>
+                                        <th>قیمت پایه</th>
+                                        <th>قیمت نهایی با تخفیف</th>
+                                        <th>تخفیف</th>
+                                        <th>بروزرسانی</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="cphmOffersBody">
+                                    <tr>
+                                        <td colspan="7" style="text-align: center; color: var(--color-text-muted); padding: 1.5rem;">
+                                            در حال دریافت لیست فروشگاه‌ها...
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
                         </div>
                     </div>
 
@@ -2075,11 +2128,11 @@
                                     <tr>
                                         <th style="width: 45px;">ردیف</th>
                                         <th>تاریخ و ساعت استعلام</th>
-                                        <th>قیمت مصرف‌کننده (پایه)</th>
+                                        <th>فروشگاه</th>
+                                        <th>قیمت پایه</th>
                                         <th>قیمت نهایی با تخفیف</th>
-                                        <th>درصد تخفیف</th>
-                                        <th>تغییر نسبت به نوبت قبل</th>
-                                        <th>وضعیت تغییر</th>
+                                        <th>تخفیف</th>
+                                        <th>تغییر</th>
                                     </tr>
                                 </thead>
                                 <tbody id="cphmTimelineBody">
@@ -2132,10 +2185,80 @@
                             </button>
                         </div>
                         <div class="shops-actions-row">
-                            <input type="text" id="shopsSearchInput" class="shops-search-input" placeholder="🔍 جستجو در نام شعبه، شهر، مختصات یا کد فروشگاه...">
-                            <button class="btn btn-primary" id="btnToggleAddShopForm">
-                                <span>➕</span> افزودن شعبه جدید
+                            <input type="text" id="shopsSearchInput" class="shops-search-input" placeholder="🔍 جستجو در نام، شهر، مختصات یا کد...">
+                            <button type="button" class="btn btn-secondary btn-sm" id="btnCheckSavedShops" title="بررسی آنلاین اعتبار کدهای اکالا و شعب اسنپ + پیشنهاد جایگزین برای کدهای تغییر یافته">
+                                <span>🩺</span> بررسی کدها
                             </button>
+                            <button type="button" class="btn btn-secondary btn-sm" id="btnToggleDiscoverPanel" title="یافتن خودکار شعب جدید اکالا و اسنپ در هر شهر یا محله">
+                                <span>🔎</span> کشف شعب جدید
+                            </button>
+                            <button type="button" class="btn btn-primary btn-sm" id="btnToggleAddShopForm">
+                                <span>➕</span> افزودن دستی
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Saved Shops Live Health Check Summary -->
+                    <div class="shops-health-banner" id="shopsHealthBanner" style="display: none;"></div>
+
+                    <!-- Auto Branch Discovery & Replacement Panel -->
+                    <div class="shop-discovery-card" id="shopDiscoveryCard" style="display: none;">
+                        <div class="shop-form-header">
+                            <h4>🔎 کشف خودکار و جستجوی شعب فعال اکالا و اسنپ</h4>
+                            <button type="button" class="shop-form-close" id="btnCloseDiscoveryPanel">✕ بستن کشف شعب</button>
+                        </div>
+
+                        <div class="discovery-replace-banner" id="discoveryReplaceBanner" style="display: none;">
+                            <span id="discoveryReplaceText">🔄 در حال انتخاب شعبه جایگزین...</span>
+                            <button type="button" class="btn btn-secondary btn-xs" id="btnCancelReplaceMode">لغو جایگزینی</button>
+                        </div>
+
+                        <div class="discovery-controls-grid">
+                            <div class="form-group">
+                                <label class="form-label" for="discoveryPlatformSelect">پلتفرم:</label>
+                                <select id="discoveryPlatformSelect" class="form-input">
+                                    <option value="all">هر دو پلتفرم (اکالا + اسنپ)</option>
+                                    <option value="okala">🛒 فقط اکالا (دریافت Store ID معتبر)</option>
+                                    <option value="snapp">🛵 فقط اسنپ اکسپرس (شعبه و مختصات)</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label" for="discoveryCityInput">شهر:</label>
+                                <input type="text" id="discoveryCityInput" class="form-input" list="discoveryCitiesDatalist" placeholder="مثال: تهران، مشهد، اصفهان، شیراز..." value="تهران">
+                                <datalist id="discoveryCitiesDatalist"></datalist>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label" for="discoveryPlaceInput">محله / خیابان (اختیاری):</label>
+                                <input type="text" id="discoveryPlaceInput" class="form-input" placeholder="مثال: ونک، سعادت‌آباد، وکیل‌آباد...">
+                            </div>
+                            <div class="form-group discovery-filter-col">
+                                <label class="form-toggle-label">
+                                    <input type="checkbox" id="discoveryGroceryOnly" checked class="form-checkbox">
+                                    <span>فقط سوپرمارکت و هایپرمارکت (بدون نانوایی/میوه)</span>
+                                </label>
+                            </div>
+                            <div class="discovery-actions-bar">
+                                <button type="button" class="btn btn-primary" id="btnRunCityDiscovery">
+                                    <span>🔍</span> جستجوی شعب در شهر / محله
+                                </button>
+                                <button type="button" class="btn btn-secondary" id="btnRunAutoDiscovery" title="یافتن خودکار چند شعبه برتر در شهرهای اصلی و شهرهای بدون پوشش">
+                                    <span>✨</span> پیشنهاد خودکار چند شعبه
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="discovery-results-toolbar" id="discoveryResultsToolbar" style="display: none;">
+                            <div class="discovery-results-meta" id="discoveryResultsMeta">—</div>
+                            <div class="discovery-bulk-actions">
+                                <button type="button" class="btn btn-secondary btn-xs" id="btnSelectAllDiscovered">انتخاب همه موارد جدید</button>
+                                <button type="button" class="btn btn-primary btn-xs" id="btnBulkAddDiscovered" disabled>➕ افزودن انتخاب‌شده‌ها (<span id="discoverySelectedCount">۰</span>)</button>
+                            </div>
+                        </div>
+
+                        <div class="discovery-results-grid" id="discoveryResultsList">
+                            <div class="discovery-empty-state">
+                                روی <strong>«✨ پیشنهاد خودکار چند شعبه»</strong> بزنید یا نام شهر/محله را وارد و جستجو کنید.
+                            </div>
                         </div>
                     </div>
 
@@ -2169,12 +2292,12 @@
 
                             <div class="form-group">
                                 <label class="form-label" for="shopFormCity">شهر: <span class="req-star">*</span></label>
-                                <input type="text" id="shopFormCity" class="form-input" placeholder="مثال: تهران، مشهد، اصفهان..." required>
+                                <input type="text" id="shopFormCity" class="form-input" placeholder="مثال: تهران، مشهد، اصفهان..." list="discoveryCitiesDatalist" required>
                             </div>
 
-                            <!-- Snapp Coordinates Fields -->
+                            <!-- Snapp Coordinates + Optional Vendor Code Fields -->
                             <div class="form-group form-col-coords" id="snappCoordsGroup">
-                                <div class="coords-row">
+                                <div class="coords-row snapp-coords-triple">
                                     <div class="coord-field">
                                         <label class="form-label" for="shopFormLat">عرض جغرافیایی (Latitude): <span class="req-star">*</span></label>
                                         <input type="number" step="0.0000001" id="shopFormLat" class="form-input" placeholder="مثال: 35.7891000">
@@ -2183,15 +2306,38 @@
                                         <label class="form-label" for="shopFormLng">طول جغرافیایی (Longitude): <span class="req-star">*</span></label>
                                         <input type="number" step="0.0000001" id="shopFormLng" class="form-input" placeholder="مثال: 51.3712000">
                                     </div>
+                                    <div class="coord-field">
+                                        <label class="form-label" for="shopFormSnappCode">کد فروشنده اسنپ (اختیاری):</label>
+                                        <input type="text" id="shopFormSnappCode" class="form-input" placeholder="مثال: 0yjd7m">
+                                    </div>
                                 </div>
-                                <span class="form-hint">💡 برای یافتن مختصات هر شعبه در نقشه نشان، بلد یا گوگل‌مپ، روی موقعیت کلیک کرده و طول و عرض را کپی فرمایید.</span>
+                                <div class="verify-inline-row">
+                                    <button type="button" class="btn btn-secondary btn-sm" id="btnVerifySnappShop">
+                                        <span>🔍</span> بررسی کد / مختصات و نمایش شعب اطراف
+                                    </button>
+                                    <span class="form-hint" style="margin: 0;">💡 می‌توانید کد فروشنده (مثل <code>0yjd7m</code>) یا مختصات را بررسی کنید تا مختصات و شعب نزدیک پیدا شوند.</span>
+                                </div>
                             </div>
 
                             <!-- Okala Store ID Field -->
                             <div class="form-group form-col-storeid" id="okalaStoreGroup" style="display: none;">
                                 <label class="form-label" for="shopFormStoreId">شناسه فروشگاه در اکالا (Store ID): <span class="req-star">*</span></label>
-                                <input type="text" id="shopFormStoreId" class="form-input" placeholder="مثال: 1983 یا 10241">
-                                <span class="form-hint">💡 این شناسه کد عددی فروشگاه یا هایپرمارکت در شبکه اکالا است.</span>
+                                <div class="manual-code-input-wrap">
+                                    <input type="text" id="shopFormStoreId" class="form-input" placeholder="مثال: 1983 یا 10241">
+                                    <button type="button" class="btn btn-secondary btn-sm" id="btnVerifyOkalaCode">
+                                        <span>🔍</span> بررسی صحت کد و گزینه‌های بیشتر
+                                    </button>
+                                </div>
+                                <span class="form-hint">💡 با زدن دکمه بررسی، صحت کد در اکالا چک شده، نام و شهر رسمی پر می‌شود و چند شعبه معتبر دیگر هم برای افزودن پیشنهاد داده می‌شود.</span>
+                            </div>
+
+                            <!-- Live Validation Result + Suggested Alternatives Box -->
+                            <div class="form-group form-col-status" id="shopFormVerifyContainer" style="display: none;">
+                                <div class="verify-result-box" id="shopFormVerifyBox"></div>
+                                <div class="verify-alternatives-wrap" id="shopFormAlternativesWrap" style="display: none;">
+                                    <div class="verify-alt-title" id="shopFormAltTitle">✨ سایر گزینه‌های معتبر در این شهر (برای جایگزینی یا افزودن):</div>
+                                    <div class="verify-alternatives-list" id="shopFormAlternativesList"></div>
+                                </div>
                             </div>
 
                             <div class="form-group form-col-status">
@@ -2246,6 +2392,101 @@
             </div>
         </div>
 
+        <!-- Manual Competitor Product Entry Modal (Snapp / Okala) -->
+        <div class="modal-overlay" id="manualCompetitorProductModal" style="display: none;">
+            <div class="modal-card manual-product-modal-card">
+                <div class="modal-header platform-snapp" id="manualProdModalHeader">
+                    <div class="modal-header-brand">
+                        <img src="assests/website-snap.png" alt="Platform" id="manualProdModalLogo" class="cdm-platform-logo">
+                        <div>
+                            <h3 class="modal-title" id="manualProdModalTitle">➕ افزودن دستی کالا</h3>
+                            <span class="cdm-platform-subtitle" id="manualProdModalSubtitle">ثبت محصول جدید در کاتالوگ رقیب با بررسی عدم تکرار کد کالا</span>
+                        </div>
+                    </div>
+                    <button class="modal-close-btn" id="closeManualProdModalBtn" title="بستن">✕</button>
+                </div>
+
+                <form id="manualCompetitorProductForm">
+                    <input type="hidden" id="manualProdPlatform" value="snapp">
+                    <div class="modal-body manual-product-modal-body">
+                        <div class="manual-form-alert" id="manualProdFormAlert" style="display: none;"></div>
+
+                        <div class="shop-form-grid">
+                            <div class="form-group">
+                                <label class="form-label" for="manualProdCode">کد کالا در پلتفرم: <span class="req-star">*</span></label>
+                                <div class="manual-code-input-wrap">
+                                    <input type="text" id="manualProdCode" class="form-input" style="direction: ltr; text-align: left;" placeholder="مثال: 4085626" maxlength="64" required autocomplete="off">
+                                    <button type="button" class="btn btn-secondary btn-sm" id="btnCheckManualProdCode" title="بررسی عدم تکراری بودن کد">بررسی کد</button>
+                                </div>
+                                <span class="manual-code-status" id="manualProdCodeStatus"></span>
+                            </div>
+
+                            <div class="form-group">
+                                <label class="form-label" for="manualProdTitle">نام و عنوان کالا: <span class="req-star">*</span></label>
+                                <input type="text" id="manualProdTitle" class="form-input" placeholder="مثال: نوشابه کولا کوکاکولا 1.5 لیتری" maxlength="512" required autocomplete="off">
+                            </div>
+
+                            <div class="form-group">
+                                <label class="form-label" for="manualProdPriceUnit">واحد مبلغ ورودی:</label>
+                                <select id="manualProdPriceUnit" class="form-input">
+                                    <option value="toman" selected>تومان (پیش‌فرض سایت رقیب)</option>
+                                    <option value="rial">ریال</option>
+                                </select>
+                            </div>
+
+                            <div class="form-group">
+                                <label class="form-label" for="manualProdBrand">برند (اختیاری):</label>
+                                <input type="text" id="manualProdBrand" class="form-input" placeholder="در صورت خالی بودن خودکار از نام استخراج می‌شود" maxlength="255" autocomplete="off">
+                            </div>
+
+                            <div class="form-group">
+                                <label class="form-label" for="manualProdPrice">قیمت پایه (<span class="manual-unit-label">تومان</span>): <span class="req-star">*</span></label>
+                                <input type="text" inputmode="decimal" id="manualProdPrice" class="form-input" style="direction: ltr; text-align: left;" placeholder="مثال: 140400" required autocomplete="off">
+                            </div>
+
+                            <div class="form-group">
+                                <label class="form-label" for="manualProdDiscountedPrice">قیمت نهایی با تخفیف (<span class="manual-unit-label">تومان</span>):</label>
+                                <input type="text" inputmode="decimal" id="manualProdDiscountedPrice" class="form-input" style="direction: ltr; text-align: left;" placeholder="اگر تخفیف ندارد خالی بگذارید" autocomplete="off">
+                                <span class="form-hint" id="manualProdPricePreview"></span>
+                            </div>
+
+                            <div class="form-group">
+                                <label class="form-label" for="manualProdCity">شهر (اختیاری):</label>
+                                <input type="text" id="manualProdCity" class="form-input" placeholder="مثال: شیراز، تهران، مشهد..." maxlength="100" autocomplete="off">
+                            </div>
+
+                            <div class="form-group">
+                                <label class="form-label" for="manualProdVendor">نام فروشگاه / تامین‌کننده (اختیاری):</label>
+                                <input type="text" id="manualProdVendor" class="form-input" placeholder="مثال: سوپرمارکت درویش یا هایپرفامیلی" maxlength="255" autocomplete="off">
+                            </div>
+
+                            <div class="form-group">
+                                <label class="form-label" for="manualProdCategory">دسته‌بندی (اختیاری):</label>
+                                <input type="text" id="manualProdCategory" class="form-input" placeholder="پیش‌فرض: عمومی" maxlength="255" autocomplete="off">
+                            </div>
+
+                            <div class="form-group">
+                                <label class="form-label" for="manualProdStock">تعداد موجودی (اختیاری):</label>
+                                <input type="text" inputmode="numeric" id="manualProdStock" class="form-input" style="direction: ltr; text-align: left;" placeholder="خالی = موجود | 0 = ناموجود" autocomplete="off">
+                            </div>
+
+                            <div class="form-group form-col-platform">
+                                <label class="form-label" for="manualProdImage">لینک تصویر محصول (اختیاری):</label>
+                                <input type="url" id="manualProdImage" class="form-input" style="direction: ltr; text-align: left;" placeholder="https://..." maxlength="1024" autocomplete="off">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="modal-footer shops-modal-footer">
+                        <button type="button" class="btn btn-secondary" id="cancelManualProdModalBtn">انصراف</button>
+                        <button type="submit" class="btn btn-primary" id="submitManualProdBtn">
+                            💾 ثبت کالا در کاتالوگ
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
         <!-- App Global Footer -->
         <footer class="app-footer">
             <div class="footer-content">
@@ -2255,6 +2496,6 @@
     </div>
 
     <!-- Scripts -->
-    <script src="js/app.js?v=<?= time() ?>"></script>
+    <script src="js/app.js?v=<?= filemtime(__DIR__ . '/js/app.js') ?>"></script>
 </body>
 </html>
