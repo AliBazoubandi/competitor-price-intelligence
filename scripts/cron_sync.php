@@ -19,20 +19,26 @@ require_once $baseDir . '/config/database.php';
 require_once $baseDir . '/lib/CompetitorHarvester.php';
 require_once $baseDir . '/lib/JalaliDate.php';
 
+date_default_timezone_set((string) env('APP_TIMEZONE', 'Asia/Tehran'));
+
 // Parse CLI options
 $options = getopt('', ['target::', 'quick', 'help']);
 
 if (isset($options['help'])) {
     echo "Usage: php scripts/cron_sync.php [options]\n";
     echo "Options:\n";
-    echo "  --target=all|snapp|okala   Sync specific platform or all (default: all)\n";
+    echo "  --target=all|snapp|okala   Sync specific platform or all (default: schedule or all)\n";
     echo "  --quick                    Run quick subset of top categories\n";
     echo "  --help                     Show this help screen\n";
     exit(0);
 }
 
-$target = $options['target'] ?? 'all';
-$isQuick = isset($options['quick']);
+$schedule = CompetitorHarvester::getSyncSchedule($baseDir);
+$target = strtolower(trim((string) ($options['target'] ?? ($schedule['target'] ?? 'all'))));
+if (!in_array($target, ['all', 'snapp', 'okala'], true)) {
+    $target = 'all';
+}
+$isQuick = isset($options['quick']) || (!isset($options['target']) && ($schedule['mode'] ?? 'full') === 'quick');
 
 $logFile = $baseDir . '/logs/competitor_cron.log';
 $lockFile = $baseDir . '/logs/competitor_cron.lock';
@@ -67,15 +73,12 @@ if (!$conn) {
     exit(1);
 }
 
-$syncOptions = [];
+$syncOptions = ['quick' => $isQuick];
 if ($isQuick) {
     $syncOptions['snapp_keywords'] = ['روغن', 'برنج', 'شیر', 'پنیر', 'شوینده', 'تن ماهی', 'رب گوجه', 'چای', 'ماکارونی', 'کاله', 'میهن'];
-    $syncOptions['snapp_cities'] = ['Tehran', 'Mashhad'];
-} else {
-    // Top 5 metropolitan areas
-    $syncOptions['snapp_cities'] = ['Tehran', 'Mashhad', 'Isfahan', 'Shiraz', 'Tabriz'];
 }
 
+$exitCode = 0;
 try {
     $res = CompetitorHarvester::runAutomatedSync($conn, $target, $syncOptions);
 
@@ -89,9 +92,11 @@ try {
     if ($res['status'] === 'success') {
         logMsg("SUCCESS: Automated synchronization completed successfully.", $logFile);
     } else {
+        $exitCode = 1;
         logMsg("ERROR: " . ($res['error'] ?? 'Unknown error'), $logFile);
     }
 } catch (Throwable $e) {
+    $exitCode = 1;
     logMsg("FATAL ERROR: " . $e->getMessage(), $logFile);
 }
 
@@ -100,4 +105,4 @@ logMsg("==================================================\n", $logFile);
 
 flock($lockFp, LOCK_UN);
 fclose($lockFp);
-exit(0);
+exit($exitCode);
