@@ -28,6 +28,7 @@ require_once __DIR__ . '/../lib/Matcher.php';
 require_once __DIR__ . '/../lib/PriceAnalyzer.php';
 require_once __DIR__ . '/../lib/BatchMatcher.php';
 require_once __DIR__ . '/../lib/CompetitorHarvester.php';
+require_once __DIR__ . '/../lib/BranchDiscoveryService.php';
 require_once __DIR__ . '/../lib/JalaliDate.php';
 
 // Load .env
@@ -69,6 +70,7 @@ try {
                     'driver'    => 'mysqli',
                     'name'      => env('DB_NAME', 'ghimatha'),
                 ],
+                'catalog_count' => $dbHealthy ? $dataStore->getProductCount() : null,
                 'apis' => [
                     'snapp' => env('SNAPP_EXPRESS_BASE_URL', 'https://svc.snapp.market'),
                     'okala' => env('OKALA_BASE_URL', 'https://apigateway.okala.com/api'),
@@ -128,13 +130,10 @@ try {
             $snappClient = new SnappExpressAPIClient();
             $items = $snappClient->search($term, null, null, 20);
 
-            // Auto-persist search results to competitor catalog & history
+            // Auto-persist multi-shop offers & aggregated summary to competitor catalog
             $conn = $dataStore->getConnection();
             if ($conn && !empty($items)) {
-                foreach ($items as $it) {
-                    $it['vendor_name'] = 'اسنپ اکسپرس';
-                    CompetitorHarvester::upsertProduct($conn, $it);
-                }
+                CompetitorHarvester::upsertProductsBatch($conn, $items);
             }
 
             echo json_encode([
@@ -165,13 +164,10 @@ try {
             $okalaClient = new OkalaAPIClient();
             $items = $okalaClient->search($term, 20);
 
-            // Auto-persist search results to competitor catalog & history
+            // Auto-persist multi-shop offers & aggregated summary to competitor catalog
             $conn = $dataStore->getConnection();
             if ($conn && !empty($items)) {
-                foreach ($items as $it) {
-                    $it['vendor_name'] = 'اکالا';
-                    CompetitorHarvester::upsertProduct($conn, $it);
-                }
+                CompetitorHarvester::upsertProductsBatch($conn, $items);
             }
 
             echo json_encode([
@@ -260,6 +256,7 @@ try {
                 'status'   => 'success',
                 'platform' => $platform,
                 'product'  => $historyData['product'],
+                'offers'   => $historyData['offers'] ?? [],
                 'stats'    => $historyData['stats'],
                 'history'  => $historyData['history'],
             ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
@@ -269,6 +266,7 @@ try {
         // Route: sync-competitor-catalog (Batch Harvesting of Snapp/Okala)
         // ==========================================
         case 'sync-competitor-catalog':
+            set_time_limit(1800);
             $platform = strtolower(trim((string) ($requestData['platform'] ?? $_GET['platform'] ?? 'all')));
             $conn = $dataStore->getConnection();
 
@@ -278,12 +276,12 @@ try {
             }
 
             $results = [
-                'snapp' => ['total_fetched' => 0, 'inserted' => 0, 'updated' => 0, 'price_changes' => 0],
-                'okala' => ['total_fetched' => 0, 'inserted' => 0, 'updated' => 0, 'price_changes' => 0],
+                'snapp' => ['total_fetched' => 0, 'inserted' => 0, 'updated' => 0, 'price_changes' => 0, 'errors' => []],
+                'okala' => ['total_fetched' => 0, 'inserted' => 0, 'updated' => 0, 'price_changes' => 0, 'errors' => []],
             ];
 
             if ($platform === 'okala' || $platform === 'all') {
-                $results['okala'] = CompetitorHarvester::harvestOkalaCatalog($conn, '1983', 500);
+                $results['okala'] = CompetitorHarvester::harvestOkalaAllStores($conn);
             }
 
             if ($platform === 'snapp' || $platform === 'all') {
@@ -292,12 +290,26 @@ try {
 
             $snappStats = $dataStore->getCompetitorCatalogStats('snapp');
             $okalaStats = $dataStore->getCompetitorCatalogStats('okala');
+            $allErrors = array_merge($results['okala']['errors'] ?? [], $results['snapp']['errors'] ?? []);
+            $totalFetched = ($results['okala']['total_fetched'] ?? 0) + ($results['snapp']['total_fetched'] ?? 0);
+
+            if ($totalFetched === 0 && !empty($allErrors)) {
+                $syncStatus = 'error';
+                $syncMessage = 'خطا در دریافت اطلاعات: ' . implode(' | ', array_slice($allErrors, 0, 5));
+            } elseif (!empty($allErrors)) {
+                $syncStatus = 'success';
+                $syncMessage = 'همگام‌سازی انجام شد (' . count($allErrors) . ' مورد خطا/هشدار داشت)';
+            } else {
+                $syncStatus = 'success';
+                $syncMessage = 'همگام‌سازی کاتالوگ با موفقیت انجام شد';
+            }
 
             echo json_encode([
-                'status'  => 'success',
-                'message' => 'همگام‌سازی کاتالوگ با موفقیت انجام شد',
-                'results' => $results,
-                'stats'   => [
+                'status'   => $syncStatus,
+                'message'  => $syncMessage,
+                'warnings' => $allErrors,
+                'results'  => $results,
+                'stats'    => [
                     'snapp' => $snappStats,
                     'okala' => $okalaStats,
                 ],
@@ -305,7 +317,110 @@ try {
             break;
 
         // ==========================================
-        // Route: refresh-competitor-item (Live Re-check of a Single Competitor Product)
+        // Route: sync-plan (Build Chunked Tasks for Progressive UI Sync)
+        // ==========================================
+        case 'sync-plan':
+            set_time_limit(300);
+            $platform = strtolower(trim((string) ($requestData['platform'] ?? $_GET['platform'] ?? 'all')));
+            $quick = filter_var($requestData['quick'] ?? $_GET['quick'] ?? false, FILTER_VALIDATE_BOOLEAN);
+            $recordLog = filter_var($requestData['record_log'] ?? $_GET['record_log'] ?? false, FILTER_VALIDATE_BOOLEAN);
+            $conn = $dataStore->getConnection();
+
+            if (!$conn) {
+                echo json_encode(['status' => 'error', 'message' => 'اتصال دیتابیس برقرار نشد'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+
+            $plan = CompetitorHarvester::buildSyncPlan($conn, $platform, $quick);
+            $logId = 0;
+            if ($recordLog && !empty($plan['tasks'])) {
+                $logTarget = in_array($platform, ['okala', 'snapp', 'all'], true) ? $platform : 'all';
+                $logId = CompetitorHarvester::startSyncLog($conn, $logTarget);
+            }
+
+            echo json_encode([
+                'status'   => (!empty($plan['tasks']) || empty($plan['warnings'])) ? 'success' : 'error',
+                'log_id'   => $logId,
+                'tasks'    => $plan['tasks'],
+                'warnings' => $plan['warnings'],
+                'message'  => empty($plan['tasks']) && !empty($plan['warnings'])
+                    ? implode(' | ', $plan['warnings'])
+                    : 'برنامه همگام‌سازی آماده شد',
+            ], JSON_UNESCAPED_UNICODE);
+            break;
+
+        // ==========================================
+        // Route: sync-chunk (Execute One Chunked Sync Task)
+        // ==========================================
+        case 'sync-chunk':
+            set_time_limit(300);
+            $conn = $dataStore->getConnection();
+
+            if (!$conn) {
+                echo json_encode(['status' => 'error', 'message' => 'اتصال دیتابیس برقرار نشد'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+
+            $task = is_array($requestData['task'] ?? null) ? $requestData['task'] : $requestData;
+            $chunkRes = CompetitorHarvester::runSyncChunk($conn, $task);
+
+            echo json_encode($chunkRes, JSON_UNESCAPED_UNICODE);
+            break;
+
+        // ==========================================
+        // Route: sync-finalize (Record Chunked Sync Completion & Return Stats)
+        // ==========================================
+        case 'sync-finalize':
+            $conn = $dataStore->getConnection();
+
+            if (!$conn) {
+                echo json_encode(['status' => 'error', 'message' => 'اتصال دیتابیس برقرار نشد'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+
+            $logId = (int) ($requestData['log_id'] ?? 0);
+            $platform = strtolower(trim((string) ($requestData['platform'] ?? 'all')));
+            $duration = max(0, (int) ($requestData['duration_seconds'] ?? 0));
+            $totalFetched = max(0, (int) ($requestData['total_fetched'] ?? 0));
+            $newInserted = max(0, (int) ($requestData['new_inserted'] ?? 0));
+            $itemsUpdated = max(0, (int) ($requestData['items_updated'] ?? 0));
+            $priceChanges = max(0, (int) ($requestData['price_changes_logged'] ?? 0));
+            $warnings = is_array($requestData['warnings'] ?? null) ? $requestData['warnings'] : [];
+
+            $finalStatus = ($totalFetched === 0 && !empty($warnings)) ? 'failed' : 'success';
+            if ($logId > 0) {
+                CompetitorHarvester::finishSyncLog(
+                    $conn,
+                    $logId,
+                    $finalStatus,
+                    [
+                        'total_fetched'        => $totalFetched,
+                        'new_inserted'         => $newInserted,
+                        'items_updated'        => $itemsUpdated,
+                        'price_changes_logged' => $priceChanges,
+                    ],
+                    $duration,
+                    [
+                        'platform' => $platform,
+                        'duration' => $duration,
+                        'warnings' => array_slice($warnings, 0, 50),
+                        'error'    => !empty($warnings) ? implode('; ', array_slice($warnings, 0, 10)) : null,
+                    ]
+                );
+            }
+
+            echo json_encode([
+                'status'   => $finalStatus,
+                'warnings' => $warnings,
+                'stats'    => [
+                    'snapp' => $dataStore->getCompetitorCatalogStats('snapp'),
+                    'okala' => $dataStore->getCompetitorCatalogStats('okala'),
+                ],
+            ], JSON_UNESCAPED_UNICODE);
+            break;
+
+        // ==========================================
+        // Route: refresh-competitor-item (Live Multi-Shop Check of a Single Competitor Product)
         // ==========================================
         case 'refresh-competitor-item':
             $platform  = strtolower(trim((string) ($requestData['platform'] ?? $_GET['platform'] ?? 'snapp')));
@@ -318,41 +433,91 @@ try {
                 break;
             }
 
+            if ($title === '') {
+                $existingProd = $dataStore->findCompetitorProductByCode($platform, $productId);
+                if ($existingProd && !empty($existingProd['title'])) {
+                    $title = (string) $existingProd['title'];
+                }
+            }
+
             $query = ($title !== '') ? Matcher::cleanProductName($title) : $productId;
             $conn = $dataStore->getConnection();
-            $updatedItem = null;
+            $foundOffers = [];
 
             if ($platform === 'snapp') {
                 $snappClient = new SnappExpressAPIClient();
-                $items = $snappClient->search($query, null, null, 10);
-                foreach ($items as $it) {
-                    if ((string)($it['id'] ?? '') === $productId || mb_stripos((string)$it['title'], $query) !== false) {
-                        $it['vendor_name'] = 'اسنپ اکسپرس';
-                        if ($conn) CompetitorHarvester::upsertProduct($conn, $it);
-                        $updatedItem = $it;
-                        break;
+                $foundOffers = $snappClient->fetchProductAcrossAllShops($productId, $query);
+                if (empty($foundOffers)) {
+                    $items = $snappClient->search($query, null, null, 15);
+                    foreach ($items as $it) {
+                        if ((string) ($it['id'] ?? '') === $productId) {
+                            $foundOffers = !empty($it['offers']) ? [$it] : [$it];
+                            break;
+                        }
+                    }
+                    if (empty($foundOffers) && !empty($items)) {
+                        foreach ($items as $it) {
+                            if (mb_stripos((string) ($it['title'] ?? ''), $query) !== false) {
+                                $foundOffers[] = $it;
+                                break;
+                            }
+                        }
                     }
                 }
             } else {
                 $okalaClient = new OkalaAPIClient();
-                $items = $okalaClient->search($query, 10);
-                foreach ($items as $it) {
-                    if ((string)($it['id'] ?? '') === $productId || mb_stripos((string)$it['title'], $query) !== false) {
-                        $it['vendor_name'] = 'اکالا';
-                        if ($conn) CompetitorHarvester::upsertProduct($conn, $it);
-                        $updatedItem = $it;
-                        break;
+                $foundOffers = $okalaClient->fetchProductAcrossAllStores($productId);
+                if (empty($foundOffers) && $query !== $productId) {
+                    $items = $okalaClient->search($query, 15);
+                    foreach ($items as $it) {
+                        if ((string) ($it['id'] ?? '') === $productId || mb_stripos((string) ($it['title'] ?? ''), $query) !== false) {
+                            $foundOffers[] = $it;
+                            break;
+                        }
                     }
                 }
             }
 
+            if ($conn && !empty($foundOffers)) {
+                CompetitorHarvester::upsertProductsBatch($conn, $foundOffers);
+            }
+
             $historyData = $dataStore->getCompetitorDetailedPriceHistory($platform, $productId, 60);
+            $updatedItem = $dataStore->findCompetitorProductByCode($platform, $productId);
+            $shopsFound = count($historyData['offers'] ?? []);
 
             echo json_encode([
                 'status'       => 'success',
-                'message'      => $updatedItem ? 'قیمت کالا با موفقیت بروزرسانی شد' : 'کالا در استعلام مجدد یافت نشد، آخرین وضعیت حفظ شد',
+                'message'      => !empty($foundOffers)
+                    ? "قیمت و تخفیف کالا از {$shopsFound} فروشگاه فعال بروزرسانی شد"
+                    : 'کالا در استعلام زنده یافت نشد، آخرین وضعیت ثبت‌شده حفظ شد',
                 'updated_item' => $updatedItem,
+                'shops_found'  => $shopsFound,
                 'history_data' => $historyData,
+            ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+            break;
+
+        // ==========================================
+        // Route: competitor-product-offers (Per-Shop Prices Breakdown)
+        // ==========================================
+        case 'competitor-product-offers':
+            $platform  = strtolower(trim((string) ($requestData['platform'] ?? $_GET['platform'] ?? 'snapp')));
+            $platform  = ($platform === 'okala') ? 'okala' : 'snapp';
+            $productId = trim((string) ($requestData['product_id'] ?? $_GET['product_id'] ?? ''));
+
+            if ($productId === '') {
+                echo json_encode(['status' => 'error', 'message' => 'product_id is required'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+
+            $product = $dataStore->findCompetitorProductByCode($platform, $productId);
+            $offers = $dataStore->getProductOffers($platform, $productId);
+
+            echo json_encode([
+                'status'  => 'success',
+                'product' => $product,
+                'count'   => count($offers),
+                'offers'  => $offers,
             ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
             break;
 
@@ -378,6 +543,7 @@ try {
         // Route: trigger-cron-sync (Manual / Web Trigger for Cron Synchronization)
         // ==========================================
         case 'trigger-cron-sync':
+            set_time_limit(1800);
             $target = strtolower(trim((string) ($requestData['target'] ?? $_GET['target'] ?? 'all')));
             $conn = $dataStore->getConnection();
 
@@ -390,7 +556,9 @@ try {
 
             echo json_encode([
                 'status'  => $syncRes['status'],
-                'message' => ($syncRes['status'] === 'success') ? 'همگام‌سازی چندشهری با موفقیت به پایان رسید' : 'خطا در همگام‌سازی',
+                'message' => ($syncRes['status'] === 'success')
+                    ? 'همگام‌سازی چندشهری با موفقیت به پایان رسید'
+                    : ('خطا در همگام‌سازی: ' . ($syncRes['error'] ?? 'خطای نامشخص')),
                 'data'    => $syncRes,
             ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
             break;
@@ -421,10 +589,15 @@ try {
                 }
             }
 
+            $schedule = CompetitorHarvester::getSyncSchedule(dirname(__DIR__));
+            $schedule['summary_snapp'] = CompetitorHarvester::formatSyncScheduleSummary($schedule, 'snapp');
+            $schedule['summary_okala'] = CompetitorHarvester::formatSyncScheduleSummary($schedule, 'okala');
+
             echo json_encode([
-                'status'      => 'success',
-                'last_run'    => $lastRun,
-                'recent_logs' => $recentLogs,
+                'status'           => 'success',
+                'last_run'         => $lastRun,
+                'recent_logs'      => $recentLogs,
+                'schedule'         => $schedule,
                 'supported_cities' => array_keys(SnappExpressAPIClient::CITIES),
             ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
             break;
@@ -463,6 +636,12 @@ try {
                 $okalaResults = $okalaClient->search($term, 10);
             } catch (Throwable $e) {
                 error_log("Okala Search Error: " . $e->getMessage());
+            }
+
+            // Persist live multi-shop results to competitor catalog & offers table
+            $conn = $dataStore->getConnection();
+            if ($conn && (!empty($snappResults) || !empty($okalaResults))) {
+                CompetitorHarvester::upsertProductsBatch($conn, array_merge($snappResults, $okalaResults));
             }
 
             echo json_encode([
@@ -849,16 +1028,43 @@ try {
             $searchTerm = Matcher::generateSearchQuery($prod['product_name'], $prod['brand_name'] ?? null);
             $snappClient = new SnappExpressAPIClient();
             $okalaClient = new OkalaAPIClient();
+            $conn = $dataStore->getConnection();
 
             $updatedSnapp = null;
             $updatedOkala = null;
 
-            // Fetch live candidate from Snapp
+            // Fetch live multi-shop offers from Snapp
             try {
-                $rawSnapp = $snappClient->search($searchTerm, null, null, 10);
-                $snappCandidates = Matcher::evaluateCandidates($prod, $rawSnapp);
-                if (!empty($snappCandidates)) {
-                    $best = $snappCandidates[0];
+                $snapCode = trim((string) ($prod['snap_product_code'] ?? ''));
+                $best = null;
+                if ($snapCode !== '') {
+                    $snappProd = $dataStore->findCompetitorProductByCode('snapp', $snapCode);
+                    $snapQuery = ($snappProd && !empty($snappProd['title']))
+                        ? Matcher::cleanProductName((string) $snappProd['title'])
+                        : $searchTerm;
+                    $offers = $snappClient->fetchProductAcrossAllShops($snapCode, $snapQuery);
+                    if (!empty($offers)) {
+                        if ($conn) {
+                            CompetitorHarvester::upsertProductsBatch($conn, $offers);
+                        }
+                        $agg = ProductNormalizer::aggregateProductOffers($offers, 1);
+                        if (!empty($agg)) {
+                            $best = $agg[0];
+                            $best['match_score'] = 100.0;
+                        }
+                    }
+                }
+                if ($best === null) {
+                    $rawSnapp = $snappClient->search($searchTerm, null, null, 10);
+                    if ($conn && !empty($rawSnapp)) {
+                        CompetitorHarvester::upsertProductsBatch($conn, $rawSnapp);
+                    }
+                    $snappCandidates = Matcher::evaluateCandidates($prod, $rawSnapp);
+                    if (!empty($snappCandidates)) {
+                        $best = $snappCandidates[0];
+                    }
+                }
+                if ($best !== null) {
                     $dataStore->recordPriceHistory([
                         'run_id'                         => 'live_refresh_' . time(),
                         'my_product_code'                => $myProductCode,
@@ -883,12 +1089,34 @@ try {
                 error_log("Refresh Snapp Error: " . $e->getMessage());
             }
 
-            // Fetch live candidate from Okala
+            // Fetch live multi-shop offers from Okala
             try {
-                $rawOkala = $okalaClient->search($searchTerm, 10);
-                $okalaCandidates = Matcher::evaluateCandidates($prod, $rawOkala);
-                if (!empty($okalaCandidates)) {
-                    $best = $okalaCandidates[0];
+                $okalaCode = trim((string) ($prod['okala_product_code'] ?? ''));
+                $best = null;
+                if ($okalaCode !== '') {
+                    $offers = $okalaClient->fetchProductAcrossAllStores($okalaCode);
+                    if (!empty($offers)) {
+                        if ($conn) {
+                            CompetitorHarvester::upsertProductsBatch($conn, $offers);
+                        }
+                        $agg = ProductNormalizer::aggregateProductOffers($offers, 1);
+                        if (!empty($agg)) {
+                            $best = $agg[0];
+                            $best['match_score'] = 100.0;
+                        }
+                    }
+                }
+                if ($best === null) {
+                    $rawOkala = $okalaClient->search($searchTerm, 10);
+                    if ($conn && !empty($rawOkala)) {
+                        CompetitorHarvester::upsertProductsBatch($conn, $rawOkala);
+                    }
+                    $okalaCandidates = Matcher::evaluateCandidates($prod, $rawOkala);
+                    if (!empty($okalaCandidates)) {
+                        $best = $okalaCandidates[0];
+                    }
+                }
+                if ($best !== null) {
                     $dataStore->recordPriceHistory([
                         'run_id'                         => 'live_refresh_' . time(),
                         'my_product_code'                => $myProductCode,
@@ -1002,8 +1230,7 @@ try {
         // ==========================================
         case 'init-db':
             $conn = $dataStore->getConnection();
-            if ($conn) {
-                init_database_schema($conn);
+            if ($conn && init_database_schema($conn)) {
                 $syncResult = ErpConnector::syncToLocalDatabase($conn);
                 echo json_encode([
                     'status'  => 'success',
@@ -1013,7 +1240,7 @@ try {
             } else {
                 echo json_encode([
                     'status'  => 'error',
-                    'message' => 'Failed to connect to MySQL database',
+                    'message' => 'Failed to connect to MySQL database or initialize schema',
                 ], JSON_UNESCAPED_UNICODE);
             }
             break;
@@ -1344,6 +1571,7 @@ try {
                 echo json_encode(['status' => 'error', 'message' => 'نام فروشگاه/شعبه الزامی است']);
                 break;
             }
+            $storeId = trim((string) ($requestData['store_id'] ?? ''));
             if ($platform === 'snapp') {
                 $lat = $requestData['latitude'] ?? null;
                 $lng = $requestData['longitude'] ?? null;
@@ -1353,10 +1581,23 @@ try {
                     break;
                 }
             } else {
-                $storeId = trim((string) ($requestData['store_id'] ?? ''));
                 if ($storeId === '') {
                     http_response_code(400);
                     echo json_encode(['status' => 'error', 'message' => 'شناسه فروشگاه (Store ID) برای اکالا الزامی است']);
+                    break;
+                }
+            }
+
+            if ($storeId !== '') {
+                $duplicate = $dataStore->findCompetitorShopByStoreId($platform, $storeId);
+                if ($duplicate !== null) {
+                    http_response_code(409);
+                    echo json_encode([
+                        'status'   => 'error',
+                        'code'     => 'DUPLICATE_STORE_ID',
+                        'message'  => "شعبه‌ای با کد «{$storeId}» قبلاً با نام «{$duplicate['name']}» ثبت شده است",
+                        'existing' => $duplicate,
+                    ], JSON_UNESCAPED_UNICODE);
                     break;
                 }
             }
@@ -1395,6 +1636,32 @@ try {
                 echo json_encode(['status' => 'error', 'message' => 'نام فروشگاه/شعبه الزامی است']);
                 break;
             }
+            $existingShop = $dataStore->getCompetitorShopById($shopId);
+            if (!$existingShop) {
+                http_response_code(404);
+                echo json_encode(['status' => 'error', 'message' => 'شعبه مورد نظر یافت نشد'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+            $targetPlat = isset($requestData['platform'])
+                ? (($requestData['platform'] === 'okala') ? 'okala' : 'snapp')
+                : $existingShop['platform'];
+            $targetStoreId = array_key_exists('store_id', $requestData)
+                ? trim((string) ($requestData['store_id'] ?? ''))
+                : trim((string) ($existingShop['store_id'] ?? ''));
+
+            if ($targetStoreId !== '') {
+                $duplicate = $dataStore->findCompetitorShopByStoreId($targetPlat, $targetStoreId, $shopId);
+                if ($duplicate !== null) {
+                    http_response_code(409);
+                    echo json_encode([
+                        'status'   => 'error',
+                        'code'     => 'DUPLICATE_STORE_ID',
+                        'message'  => "شعبه دیگری با کد «{$targetStoreId}» («{$duplicate['name']}») از قبل وجود دارد",
+                        'existing' => $duplicate,
+                    ], JSON_UNESCAPED_UNICODE);
+                    break;
+                }
+            }
 
             $ok = $dataStore->updateCompetitorShop($shopId, $requestData);
             if ($ok) {
@@ -1406,6 +1673,250 @@ try {
                 http_response_code(500);
                 echo json_encode(['status' => 'error', 'message' => 'خطا در ویرایش شعبه']);
             }
+            break;
+
+        // ==========================================
+        // Route: add-competitor-shops-bulk (Add multiple discovered shops)
+        // ==========================================
+        case 'add-competitor-shops-bulk':
+            if ($method !== 'POST') {
+                http_response_code(405);
+                echo json_encode(['status' => 'error', 'message' => 'Method Not Allowed']);
+                break;
+            }
+            $items = is_array($requestData['shops'] ?? null) ? $requestData['shops'] : [];
+            if ($items === []) {
+                http_response_code(400);
+                echo json_encode(['status' => 'error', 'message' => 'هیچ شعبه‌ای برای افزودن انتخاب نشده است'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+
+            $addedCount = 0;
+            $skippedCount = 0;
+            $addedIds = [];
+
+            foreach ($items as $item) {
+                if (!is_array($item)) {
+                    $skippedCount++;
+                    continue;
+                }
+                $plat = (($item['platform'] ?? 'snapp') === 'okala') ? 'okala' : 'snapp';
+                $sName = trim((string) ($item['name'] ?? ''));
+                $sId = trim((string) ($item['store_id'] ?? ''));
+                $lat = $item['latitude'] ?? null;
+                $lng = $item['longitude'] ?? null;
+
+                if ($sName === '') {
+                    $skippedCount++;
+                    continue;
+                }
+                if ($plat === 'okala' && $sId === '') {
+                    $skippedCount++;
+                    continue;
+                }
+                if ($plat === 'snapp' && ($lat === null || $lng === null || $lat === '' || $lng === '')) {
+                    $skippedCount++;
+                    continue;
+                }
+
+                if ($sId !== '' && $dataStore->findCompetitorShopByStoreId($plat, $sId) !== null) {
+                    $skippedCount++;
+                    continue;
+                }
+
+                $newId = $dataStore->addCompetitorShop([
+                    'platform'  => $plat,
+                    'name'      => $sName,
+                    'city'      => (string) ($item['city'] ?? 'عمومی'),
+                    'latitude'  => $lat,
+                    'longitude' => $lng,
+                    'store_id'  => $sId !== '' ? $sId : null,
+                    'is_active' => isset($item['is_active']) ? (int) $item['is_active'] : 1,
+                ]);
+                if ($newId > 0) {
+                    $addedCount++;
+                    $addedIds[] = $newId;
+                } else {
+                    $skippedCount++;
+                }
+            }
+
+            echo json_encode([
+                'status'  => 'success',
+                'added'   => $addedCount,
+                'skipped' => $skippedCount,
+                'ids'     => $addedIds,
+                'message' => "{$addedCount} شعبه جدید اضافه شد" . ($skippedCount > 0 ? " ({$skippedCount} مورد تکراری/نامعتبر رد شد)" : ''),
+            ], JSON_UNESCAPED_UNICODE);
+            break;
+
+        // ==========================================
+        // Route: discovery-cities (Supported cities & optional place search)
+        // ==========================================
+        case 'discovery-cities':
+            $plat = isset($_GET['platform']) ? strtolower(trim((string) $_GET['platform'])) : null;
+            if (!in_array($plat, ['snapp', 'okala'], true)) {
+                $plat = null;
+            }
+            $placeQ = trim((string) ($_GET['q'] ?? $_GET['query'] ?? ''));
+            $cityFilter = trim((string) ($_GET['city'] ?? ''));
+            $refresh = filter_var($_GET['refresh'] ?? false, FILTER_VALIDATE_BOOLEAN);
+
+            $cities = BranchDiscoveryService::getCities($plat, $refresh);
+            $places = $placeQ !== '' ? BranchDiscoveryService::searchPlaces($placeQ, $cityFilter) : [];
+
+            echo json_encode([
+                'status' => 'success',
+                'count'  => count($cities),
+                'cities' => $cities,
+                'places' => $places,
+            ], JSON_UNESCAPED_UNICODE);
+            break;
+
+        // ==========================================
+        // Route: discover-branches (Auto or city/neighborhood discovery)
+        // ==========================================
+        case 'discover-branches':
+            set_time_limit(90);
+            $plat = strtolower(trim((string) ($requestData['platform'] ?? $_GET['platform'] ?? 'all')));
+            if (!in_array($plat, ['okala', 'snapp', 'all'], true)) {
+                $plat = 'all';
+            }
+            $mode = strtolower(trim((string) ($requestData['mode'] ?? $_GET['mode'] ?? 'city')));
+            $cityInput = trim((string) ($requestData['city'] ?? $_GET['city'] ?? ''));
+            $placeQuery = trim((string) ($requestData['place_query'] ?? $_GET['place_query'] ?? ''));
+            $groceryOnly = filter_var($requestData['grocery_only'] ?? $_GET['grocery_only'] ?? true, FILTER_VALIDATE_BOOLEAN);
+            $limit = max(4, min(30, (int) ($requestData['limit'] ?? $_GET['limit'] ?? 12)));
+
+            $latRaw = $requestData['latitude'] ?? $requestData['lat'] ?? $_GET['lat'] ?? null;
+            $lngRaw = $requestData['longitude'] ?? $requestData['lng'] ?? $_GET['lng'] ?? null;
+            $hasExplicitCoords = ($latRaw !== null && $lngRaw !== null && $latRaw !== '' && $lngRaw !== '' && is_numeric($latRaw) && is_numeric($lngRaw));
+
+            $existingShops = $dataStore->getCompetitorShops();
+
+            if ($mode === 'auto') {
+                $autoRes = BranchDiscoveryService::autoDiscoverRecommended($existingShops, $plat, $limit, $groceryOnly);
+                echo json_encode([
+                    'status'         => 'success',
+                    'mode'           => 'auto',
+                    'stores'         => $autoRes['stores'],
+                    'cities_scanned' => $autoRes['cities_scanned'],
+                    'okala_count'    => $autoRes['okala_count'],
+                    'snapp_count'    => $autoRes['snapp_count'],
+                    'warnings'       => $autoRes['warnings'],
+                ], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+
+            $searchLat = $hasExplicitCoords ? (float) $latRaw : null;
+            $searchLng = $hasExplicitCoords ? (float) $lngRaw : null;
+            $resolvedCityName = $cityInput;
+            $matchedPlaces = [];
+
+            if ($placeQuery !== '' && !$hasExplicitCoords) {
+                $matchedPlaces = BranchDiscoveryService::searchPlaces($placeQuery, $cityInput);
+                if (!empty($matchedPlaces[0])) {
+                    $searchLat = (float) $matchedPlaces[0]['lat'];
+                    $searchLng = (float) $matchedPlaces[0]['lng'];
+                    if (!empty($matchedPlaces[0]['city'])) {
+                        $resolvedCityName = (string) $matchedPlaces[0]['city'];
+                    }
+                }
+            }
+
+            if ($searchLat === null || $searchLng === null) {
+                $cityMeta = BranchDiscoveryService::resolveCityCoordinates($cityInput !== '' ? $cityInput : 'تهران');
+                $searchLat = $cityMeta !== null ? (float) $cityMeta['lat'] : 35.7150;
+                $searchLng = $cityMeta !== null ? (float) $cityMeta['lng'] : 51.4050;
+                $resolvedCityName = $cityMeta !== null ? (string) $cityMeta['name'] : ($cityInput !== '' ? $cityInput : 'تهران');
+            }
+
+            $stores = [];
+            $warnings = [];
+
+            if ($plat === 'all' || $plat === 'okala') {
+                $okRes = BranchDiscoveryService::discoverOkalaStores($searchLat, $searchLng, $resolvedCityName, $groceryOnly);
+                if ($okRes['error'] !== null) {
+                    $warnings[] = $okRes['error'];
+                } else {
+                    $stores = array_merge($stores, $okRes['stores']);
+                }
+            }
+
+            if ($plat === 'all' || $plat === 'snapp') {
+                $snRes = BranchDiscoveryService::discoverSnappVendors($searchLat, $searchLng, $resolvedCityName, $groceryOnly, 24);
+                if ($snRes['error'] !== null) {
+                    $warnings[] = $snRes['error'];
+                } else {
+                    $stores = array_merge($stores, $snRes['stores']);
+                }
+            }
+
+            $stores = BranchDiscoveryService::annotateExistingStatus($stores, $existingShops);
+
+            echo json_encode([
+                'status'         => 'success',
+                'mode'           => $mode,
+                'city'           => $resolvedCityName !== '' ? $resolvedCityName : 'نامشخص',
+                'latitude'       => $searchLat,
+                'longitude'      => $searchLng,
+                'matched_places' => $matchedPlaces,
+                'count'          => count($stores),
+                'stores'         => $stores,
+                'warnings'       => $warnings,
+            ], JSON_UNESCAPED_UNICODE);
+            break;
+
+        // ==========================================
+        // Route: validate-competitor-shop (Verify code/coords & find alternatives)
+        // ==========================================
+        case 'validate-competitor-shop':
+            set_time_limit(60);
+            $plat = strtolower(trim((string) ($requestData['platform'] ?? $_GET['platform'] ?? 'okala')));
+            $plat = ($plat === 'snapp') ? 'snapp' : 'okala';
+            $storeId = trim((string) ($requestData['store_id'] ?? $_GET['store_id'] ?? ''));
+            $cityHint = trim((string) ($requestData['city'] ?? $_GET['city'] ?? ''));
+            $withAlts = filter_var($requestData['suggest_alternatives'] ?? $_GET['suggest_alternatives'] ?? true, FILTER_VALIDATE_BOOLEAN);
+
+            $latRaw = $requestData['latitude'] ?? $requestData['lat'] ?? $_GET['lat'] ?? null;
+            $lngRaw = $requestData['longitude'] ?? $requestData['lng'] ?? $_GET['lng'] ?? null;
+            $lat = ($latRaw !== null && $latRaw !== '' && is_numeric($latRaw)) ? (float) $latRaw : null;
+            $lng = ($lngRaw !== null && $lngRaw !== '' && is_numeric($lngRaw)) ? (float) $lngRaw : null;
+
+            $existingShops = $dataStore->getCompetitorShops();
+
+            if ($plat === 'okala') {
+                $res = BranchDiscoveryService::validateOkalaStoreCode($storeId, $lat, $lng, $cityHint, $withAlts);
+            } else {
+                $res = BranchDiscoveryService::validateSnappBranch($storeId !== '' ? $storeId : null, $lat, $lng, $cityHint, $withAlts);
+            }
+
+            if (!empty($res['alternatives'])) {
+                $res['alternatives'] = BranchDiscoveryService::annotateExistingStatus($res['alternatives'], $existingShops);
+            }
+            $res['already_in_db'] = $storeId !== '' ? $dataStore->findCompetitorShopByStoreId($plat, $storeId) : null;
+            $res['status'] = 'success';
+
+            echo json_encode($res, JSON_UNESCAPED_UNICODE);
+            break;
+
+        // ==========================================
+        // Route: check-saved-shops (Health check saved branches & propose replacements)
+        // ==========================================
+        case 'check-saved-shops':
+            set_time_limit(180);
+            $plat = strtolower(trim((string) ($requestData['platform'] ?? $_GET['platform'] ?? 'all')));
+            if (!in_array($plat, ['okala', 'snapp', 'all'], true)) {
+                $plat = 'all';
+            }
+            $shops = $dataStore->getCompetitorShops();
+            $checkRes = BranchDiscoveryService::checkSavedShops($shops, $plat);
+
+            echo json_encode([
+                'status'  => 'success',
+                'summary' => $checkRes['summary'],
+                'results' => $checkRes['results'],
+            ], JSON_UNESCAPED_UNICODE);
             break;
 
         // ==========================================
@@ -1464,6 +1975,69 @@ try {
                 http_response_code(500);
                 echo json_encode(['status' => 'error', 'message' => 'خطا در تغییر وضعیت شعبه']);
             }
+            break;
+
+        // ==========================================
+        // Route: check-competitor-product-code (Check Duplicate Code on Platform)
+        // ==========================================
+        case 'check-competitor-product-code':
+            $platform = strtolower(trim((string) ($requestData['platform'] ?? $_GET['platform'] ?? 'snapp')));
+            $platform = ($platform === 'okala') ? 'okala' : 'snapp';
+            $code = trim((string) ($requestData['code'] ?? $_GET['code'] ?? $requestData['platform_product_id'] ?? $_GET['platform_product_id'] ?? ''));
+
+            if ($code === '') {
+                echo json_encode([
+                    'status'   => 'success',
+                    'exists'   => false,
+                    'existing' => null,
+                ], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+
+            $existing = $dataStore->findCompetitorProductByCode($platform, $code);
+            echo json_encode([
+                'status'   => 'success',
+                'exists'   => $existing !== null,
+                'existing' => $existing,
+            ], JSON_UNESCAPED_UNICODE);
+            break;
+
+        // ==========================================
+        // Route: add-competitor-product (Manually Add Snapp/Okala Product)
+        // ==========================================
+        case 'add-competitor-product':
+            if ($method !== 'POST') {
+                http_response_code(405);
+                echo json_encode(['status' => 'error', 'message' => 'Method Not Allowed'], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+
+            $result = $dataStore->createManualCompetitorProduct($requestData);
+            if (empty($result['success'])) {
+                $errCode = (string) ($result['code'] ?? 'DB_ERROR');
+                if ($errCode === 'DUPLICATE_CODE') {
+                    http_response_code(409);
+                } elseif ($errCode === 'VALIDATION_ERROR') {
+                    http_response_code(400);
+                } else {
+                    http_response_code(500);
+                }
+                echo json_encode([
+                    'status'   => 'error',
+                    'code'     => $errCode,
+                    'message'  => $result['message'] ?? 'خطا در ثبت کالا',
+                    'existing' => $result['existing'] ?? null,
+                ], JSON_UNESCAPED_UNICODE);
+                break;
+            }
+
+            $addedPlatform = (string) ($result['product']['platform'] ?? 'snapp');
+            echo json_encode([
+                'status'  => 'success',
+                'message' => $result['message'],
+                'product' => $result['product'],
+                'stats'   => $dataStore->getCompetitorCatalogStats($addedPlatform),
+            ], JSON_UNESCAPED_UNICODE);
             break;
 
         default:

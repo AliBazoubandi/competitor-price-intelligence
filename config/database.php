@@ -19,9 +19,11 @@ function get_db_connection(): ?mysqli
     static $conn = null;
 
     if ($conn instanceof mysqli) {
-        if ($conn->ping()) {
+        if (@$conn->ping()) {
             return $conn;
         }
+        @$conn->close();
+        $conn = null;
     }
 
     $host = env('DB_HOST', 'localhost');
@@ -33,12 +35,19 @@ function get_db_connection(): ?mysqli
     // Suppress default PHP warning to handle connection error gracefully
     mysqli_report(MYSQLI_REPORT_OFF);
 
-    // Fast connection initialization with 1-second timeout to prevent lag
+    // Fast connection initialization with configurable timeout (default 5s for container/network resilience)
     $conn = mysqli_init();
-    $conn->options(MYSQLI_OPT_CONNECT_TIMEOUT, 1);
+    if (!$conn) {
+        error_log("Database initialization error: mysqli_init() failed");
+        $conn = null;
+        return null;
+    }
+    $timeout = (int) env('DB_TIMEOUT', 5);
+    $conn->options(MYSQLI_OPT_CONNECT_TIMEOUT, $timeout);
 
     if (!@$conn->real_connect($host, $user, $pass, '', $port)) {
         error_log("Database connection error: " . $conn->connect_error);
+        $conn = null;
         return null;
     }
 
@@ -46,29 +55,91 @@ function get_db_connection(): ?mysqli
     $conn->set_charset('utf8mb4');
 
     // Create database if not exists
-    $escapedDb = $conn->real_escape_string($dbName);
+    $escapedDb = str_replace('`', '``', $dbName);
     $conn->query("CREATE DATABASE IF NOT EXISTS `{$escapedDb}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
 
     // Select the target database
     if (!$conn->select_db($dbName)) {
         error_log("Failed to select database: " . $conn->error);
+        @$conn->close();
+        $conn = null;
         return null;
     }
 
     // Ensure database tables exist
-    init_database_schema($conn);
+    if (!init_database_schema($conn)) {
+        @$conn->close();
+        $conn = null;
+        return null;
+    }
 
     return $conn;
+}
+
+/**
+ * Ensure a column exists on a table without querying INFORMATION_SCHEMA or SHOW COLUMNS.
+ *
+ * Uses a zero-row SELECT + result metadata because MariaDB 10.4 (bundled with XAMPP)
+ * crashes with an access violation in get_column_grant() during SHOW COLUMNS if
+ * mysql.columns_priv is marked as crashed.
+ *
+ * @param mysqli $conn
+ * @param string $table
+ * @param string $column
+ * @param string $definition Column definition SQL fragment for ADD COLUMN
+ * @return bool
+ */
+function ensure_table_column(mysqli $conn, string $table, string $column, string $definition): bool
+{
+    $escapedTable = str_replace('`', '``', $table);
+    $result = $conn->query("SELECT * FROM `{$escapedTable}` LIMIT 0");
+    if (!$result) {
+        error_log('Database schema check failed: ' . $conn->error);
+        return false;
+    }
+
+    $fields = $result->fetch_fields();
+    $result->free();
+
+    foreach ($fields as $field) {
+        if (strcasecmp($field->name, $column) === 0) {
+            return true;
+        }
+    }
+
+    if (!$conn->query("ALTER TABLE `{$escapedTable}` ADD COLUMN {$definition}")) {
+        error_log('Database schema migration failed: ' . $conn->error);
+        return false;
+    }
+
+    return true;
 }
 
 /**
  * Initialize database schema if tables do not exist
  *
  * @param mysqli $conn
- * @return void
+ * @return bool True on success, false if schema setup or migration failed
  */
-function init_database_schema(mysqli $conn): void
+function init_database_schema(mysqli $conn): bool
 {
+    // Increment this when changing the schema setup below.
+    $schemaVersion = 3;
+    $inactiveOkalaStoreIds = ['1001', '1002', '2001'];
+    $currentVersion = 0;
+    $versionResult = $conn->query('SELECT version FROM app_schema_version WHERE id = 1');
+    if ($versionResult) {
+        $versionRow = $versionResult->fetch_assoc();
+        $versionResult->free();
+        $currentVersion = (int) ($versionRow['version'] ?? 0);
+        if ($currentVersion >= $schemaVersion) {
+            return true;
+        }
+    } elseif ($conn->errno !== 1146) {
+        error_log('Database schema version check failed: ' . $conn->error);
+        return false;
+    }
+
     // 1. Table product_mapping (Master Catalog with Product Codes)
     $queryProductMapping = "CREATE TABLE IF NOT EXISTS product_mapping (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -192,35 +263,73 @@ function init_database_schema(mysqli $conn): void
         INDEX idx_shop_city (city)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;";
 
-    $conn->query($queryProductMapping);
-    $conn->query($queryVaranegar);
-    $conn->query($queryPriceHistory);
-    $conn->query($queryCompetitorProducts);
-    $conn->query($queryCompetitorPriceHistory);
-    $conn->query($queryCompetitorSyncLogs);
-    $conn->query($queryCompetitorShops);
+    // 8. Table competitor_product_offers (Per-Shop Prices, Discounts & Vendors)
+    $queryCompetitorProductOffers = "CREATE TABLE IF NOT EXISTS competitor_product_offers (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        platform ENUM('snapp', 'okala') NOT NULL,
+        platform_product_id VARCHAR(64) NOT NULL,
+        shop_key VARCHAR(128) NOT NULL,
+        vendor_name VARCHAR(255) NOT NULL,
+        store_id VARCHAR(64) NULL,
+        city VARCHAR(100) NULL DEFAULT 'عمومی',
+        price DOUBLE NOT NULL DEFAULT 0,
+        discounted_price DOUBLE NOT NULL DEFAULT 0,
+        discount_percentage INT NOT NULL DEFAULT 0,
+        stock_count INT NULL DEFAULT NULL,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY idx_plat_prod_shop (platform, platform_product_id, shop_key),
+        INDEX idx_offer_prod (platform, platform_product_id),
+        INDEX idx_offer_price (platform, discounted_price),
+        INDEX idx_offer_vendor (platform, vendor_name),
+        INDEX idx_offer_city (city)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;";
 
-    // Ensure buy_price column exists in varanegar table
-    $buyColCheck = $conn->query("SHOW COLUMNS FROM `varanegar` LIKE 'buy_price'");
-    if ($buyColCheck && $buyColCheck->num_rows === 0) {
-        $conn->query("ALTER TABLE `varanegar` ADD COLUMN `buy_price` DOUBLE NULL AFTER `consumer_price`");
+    foreach ([
+        $queryProductMapping,
+        $queryVaranegar,
+        $queryPriceHistory,
+        $queryCompetitorProducts,
+        $queryCompetitorPriceHistory,
+        $queryCompetitorSyncLogs,
+        $queryCompetitorShops,
+        $queryCompetitorProductOffers,
+    ] as $query) {
+        if (!$conn->query($query)) {
+            error_log('Database schema initialization failed: ' . $conn->error);
+            return false;
+        }
     }
 
-    // Ensure competitor_image column exists in existing deployments
-    $colCheck = $conn->query("SHOW COLUMNS FROM `matcher_price_history` LIKE 'competitor_image'");
-    if ($colCheck && $colCheck->num_rows === 0) {
-        $conn->query("ALTER TABLE `matcher_price_history` ADD COLUMN `competitor_image` VARCHAR(1024) NULL AFTER `category`");
-    }
-
-    // Ensure city column exists in competitor_products table
-    $cityColCheck = $conn->query("SHOW COLUMNS FROM `competitor_products` LIKE 'city'");
-    if ($cityColCheck && $cityColCheck->num_rows === 0) {
-        $conn->query("ALTER TABLE `competitor_products` ADD COLUMN `city` VARCHAR(100) NULL DEFAULT 'عمومی' AFTER `vendor_name`");
+    $requiredColumns = [
+        ['varanegar', 'buy_price', '`buy_price` DOUBLE NULL AFTER `consumer_price`'],
+        ['matcher_price_history', 'competitor_image', '`competitor_image` VARCHAR(1024) NULL AFTER `category`'],
+        ['competitor_products', 'city', "`city` VARCHAR(100) NULL DEFAULT 'عمومی' AFTER `vendor_name`"],
+        ['competitor_products', 'min_price', '`min_price` DOUBLE NOT NULL DEFAULT 0 AFTER `discount_percentage`'],
+        ['competitor_products', 'max_price', '`max_price` DOUBLE NOT NULL DEFAULT 0 AFTER `min_price`'],
+        ['competitor_products', 'min_base_price', '`min_base_price` DOUBLE NOT NULL DEFAULT 0 AFTER `max_price`'],
+        ['competitor_products', 'max_base_price', '`max_base_price` DOUBLE NOT NULL DEFAULT 0 AFTER `min_base_price`'],
+        ['competitor_products', 'max_discount_percentage', '`max_discount_percentage` INT NOT NULL DEFAULT 0 AFTER `max_base_price`'],
+        ['competitor_products', 'shops_count', '`shops_count` INT NOT NULL DEFAULT 0 AFTER `max_discount_percentage`'],
+        ['competitor_products', 'min_vendor_name', '`min_vendor_name` VARCHAR(255) NULL AFTER `shops_count`'],
+        ['competitor_products', 'max_vendor_name', '`max_vendor_name` VARCHAR(255) NULL AFTER `min_vendor_name`'],
+        ['competitor_price_history', 'vendor_name', '`vendor_name` VARCHAR(255) NULL AFTER `discount_percentage`'],
+        ['competitor_price_history', 'shop_key', '`shop_key` VARCHAR(128) NULL AFTER `vendor_name`'],
+    ];
+    foreach ($requiredColumns as [$table, $column, $definition]) {
+        if (!ensure_table_column($conn, $table, $column, $definition)) {
+            return false;
+        }
     }
 
     // Auto-seed default competitor shops if table is empty
     $shopCountRes = $conn->query("SELECT COUNT(*) AS cnt FROM competitor_shops");
-    $shopCount = $shopCountRes ? (int) $shopCountRes->fetch_assoc()['cnt'] : 0;
+    if (!$shopCountRes) {
+        error_log('Database schema check failed: ' . $conn->error);
+        return false;
+    }
+    $shopCountRow = $shopCountRes->fetch_assoc();
+    $shopCountRes->free();
+    $shopCount = (int) ($shopCountRow['cnt'] ?? 0);
     if ($shopCount === 0) {
         $defaultShops = [
             // Snapp clusters (coordinates)
@@ -247,20 +356,106 @@ function init_database_schema(mysqli $conn): void
             ['okala', 'افق کوروش شیراز', 'شیراز', null, null, '2002'],
         ];
 
-        $stmtSeed = $conn->prepare("INSERT INTO competitor_shops (platform, name, city, latitude, longitude, store_id, is_active) VALUES (?, ?, ?, ?, ?, ?, 1)");
-        if ($stmtSeed) {
-            foreach ($defaultShops as $s) {
-                $plat = $s[0];
-                $name = $s[1];
-                $city = $s[2];
-                $lat  = $s[3];
-                $lng  = $s[4];
-                $sId  = $s[5];
-                $stmtSeed->bind_param('sssdds', $plat, $name, $city, $lat, $lng, $sId);
-                $stmtSeed->execute();
-            }
-            $stmtSeed->close();
+        $stmtSeed = $conn->prepare("INSERT INTO competitor_shops (platform, name, city, latitude, longitude, store_id, is_active) VALUES (?, ?, ?, ?, ?, ?, ?)");
+        if (!$stmtSeed) {
+            error_log('Database seed preparation failed: ' . $conn->error);
+            return false;
         }
+        foreach ($defaultShops as $s) {
+            $plat = $s[0];
+            $name = $s[1];
+            $city = $s[2];
+            $lat  = $s[3];
+            $lng  = $s[4];
+            $sId  = $s[5];
+            $isActive = (int) !($plat === 'okala' && in_array((string) $sId, $inactiveOkalaStoreIds, true));
+            $stmtSeed->bind_param('sssddsi', $plat, $name, $city, $lat, $lng, $sId, $isActive);
+            if (!$stmtSeed->execute()) {
+                error_log('Database seed failed: ' . $stmtSeed->error);
+                $stmtSeed->close();
+                return false;
+            }
+        }
+        $stmtSeed->close();
     }
+
+    $disableShopsStmt = $conn->prepare("UPDATE competitor_shops SET is_active = 0 WHERE platform = 'okala' AND store_id IN (?, ?, ?)");
+    if (!$disableShopsStmt) {
+        error_log('Okala store deactivation migration could not be prepared: ' . $conn->error);
+        return false;
+    }
+    $inactiveOkalaStoreId1 = $inactiveOkalaStoreIds[0];
+    $inactiveOkalaStoreId2 = $inactiveOkalaStoreIds[1];
+    $inactiveOkalaStoreId3 = $inactiveOkalaStoreIds[2];
+    $disableShopsStmt->bind_param('sss', $inactiveOkalaStoreId1, $inactiveOkalaStoreId2, $inactiveOkalaStoreId3);
+    if (!$disableShopsStmt->execute()) {
+        error_log('Okala store deactivation migration failed: ' . $disableShopsStmt->error);
+        $disableShopsStmt->close();
+        return false;
+    }
+    $disableShopsStmt->close();
+
+    // Backfill multi-shop summary columns and initial offer rows for legacy catalog records
+    if ($currentVersion < 3) {
+        $conn->query(
+            "INSERT IGNORE INTO competitor_product_offers
+                (platform, platform_product_id, shop_key, vendor_name, store_id, city, price, discounted_price, discount_percentage, stock_count, updated_at)
+             SELECT
+                p.platform,
+                p.platform_product_id,
+                CONCAT('legacy_', LEFT(MD5(CONCAT(p.platform, '|', COALESCE(NULLIF(TRIM(p.vendor_name), ''), 'default'), '|', COALESCE(NULLIF(TRIM(p.city), ''), 'عمومی'))), 24)),
+                COALESCE(NULLIF(TRIM(p.vendor_name), ''), IF(p.platform = 'okala', 'اکالا', 'اسنپ اکسپرس')),
+                NULL,
+                COALESCE(NULLIF(TRIM(p.city), ''), 'عمومی'),
+                p.price,
+                p.discounted_price,
+                p.discount_percentage,
+                p.stock_count,
+                p.updated_at
+             FROM competitor_products p
+             WHERE p.discounted_price > 0
+               AND NOT EXISTS (
+                   SELECT 1 FROM competitor_product_offers o
+                   WHERE o.platform = p.platform AND o.platform_product_id = p.platform_product_id
+               )"
+        );
+
+        $conn->query(
+            "UPDATE competitor_products
+             SET
+                min_price = IF(min_price <= 0, IF(discounted_price > 0, discounted_price, price), min_price),
+                max_price = IF(max_price <= 0, IF(discounted_price > 0, discounted_price, price), max_price),
+                min_base_price = IF(min_base_price <= 0, IF(price > 0, price, discounted_price), min_base_price),
+                max_base_price = IF(max_base_price <= 0, IF(price > 0, price, discounted_price), max_base_price),
+                max_discount_percentage = GREATEST(max_discount_percentage, discount_percentage),
+                shops_count = IF(shops_count <= 0 AND discounted_price > 0, 1, shops_count),
+                min_vendor_name = COALESCE(NULLIF(TRIM(min_vendor_name), ''), NULLIF(TRIM(vendor_name), ''), IF(platform = 'okala', 'اکالا', 'اسنپ اکسپرس')),
+                max_vendor_name = COALESCE(NULLIF(TRIM(max_vendor_name), ''), NULLIF(TRIM(vendor_name), ''), IF(platform = 'okala', 'اکالا', 'اسنپ اکسپرس'))
+             WHERE discounted_price > 0 OR price > 0"
+        );
+    }
+
+    if (!$conn->query("CREATE TABLE IF NOT EXISTS app_schema_version (
+        id TINYINT UNSIGNED NOT NULL PRIMARY KEY,
+        version INT UNSIGNED NOT NULL
+    ) ENGINE=InnoDB")) {
+        error_log('Database schema version table could not be created: ' . $conn->error);
+        return false;
+    }
+
+    $versionStmt = $conn->prepare('INSERT INTO app_schema_version (id, version) VALUES (1, ?) ON DUPLICATE KEY UPDATE version = VALUES(version)');
+    if (!$versionStmt) {
+        error_log('Database schema version update could not be prepared: ' . $conn->error);
+        return false;
+    }
+    $versionStmt->bind_param('i', $schemaVersion);
+    if (!$versionStmt->execute()) {
+        error_log('Database schema version update failed: ' . $versionStmt->error);
+        $versionStmt->close();
+        return false;
+    }
+    $versionStmt->close();
+
+    return true;
 }
 

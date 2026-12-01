@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/ErpConnector.php';
 require_once __DIR__ . '/JalaliDate.php';
+require_once __DIR__ . '/Matcher.php';
 
 /**
  * DataStore persistence layer using native mysqli prepared statements
@@ -34,6 +35,22 @@ class DataStore
     public function isHealthy(): bool
     {
         return $this->conn !== null && @$this->conn->ping();
+    }
+
+    public function getProductCount(): ?int
+    {
+        if (!$this->isHealthy()) {
+            return null;
+        }
+
+        $result = $this->conn->query('SELECT COUNT(*) AS cnt FROM product_mapping');
+        if (!$result) {
+            error_log('Failed to count internal products: ' . $this->conn->error);
+            return null;
+        }
+
+        $row = $result->fetch_assoc();
+        return (int) ($row['cnt'] ?? 0);
     }
 
     /**
@@ -741,22 +758,36 @@ class DataStore
                     m.updated_at as mapping_updated_at,
                     COALESCE(v.company_price, 0) as company_price,
                     COALESCE(v.consumer_price, 0) as consumer_price,
-                    -- Latest Snapp info
-                    sh.competitor_price as snapp_orig_price,
-                    sh.competitor_discounted_price as snapp_price,
-                    sh.competitor_discount_percentage as snapp_discount_percent,
-                    sh.competitor_title as snapp_title,
-                    sh.competitor_image as snapp_image,
-                    sh.extracted_at as snapp_updated_at,
-                    -- Latest Okala info
-                    oh.competitor_price as okala_orig_price,
-                    oh.competitor_discounted_price as okala_price,
-                    oh.competitor_discount_percentage as okala_discount_percent,
-                    oh.competitor_title as okala_title,
-                    oh.competitor_image as okala_image,
-                    oh.extracted_at as okala_updated_at
+                    -- Latest Snapp info (multi-shop catalog summary + matcher history fallback)
+                    COALESCE(NULLIF(sc.min_base_price, 0), NULLIF(sc.price, 0), sh.competitor_price) as snapp_orig_price,
+                    COALESCE(NULLIF(sc.min_price, 0), NULLIF(sc.discounted_price, 0), sh.competitor_discounted_price) as snapp_price,
+                    COALESCE(sc.discount_percentage, sh.competitor_discount_percentage, 0) as snapp_discount_percent,
+                    COALESCE(NULLIF(sc.min_price, 0), NULLIF(sc.discounted_price, 0), sh.competitor_discounted_price, 0) as snapp_min_price,
+                    COALESCE(NULLIF(sc.max_price, 0), NULLIF(sc.min_price, 0), NULLIF(sc.discounted_price, 0), sh.competitor_discounted_price, 0) as snapp_max_price,
+                    GREATEST(COALESCE(sc.max_discount_percentage, 0), COALESCE(sc.discount_percentage, 0), COALESCE(sh.competitor_discount_percentage, 0)) as snapp_max_discount_percent,
+                    COALESCE(sc.shops_count, IF(sh.competitor_discounted_price > 0, 1, 0)) as snapp_shops_count,
+                    COALESCE(sc.min_vendor_name, sc.vendor_name) as snapp_min_vendor,
+                    COALESCE(sc.max_vendor_name, sc.vendor_name) as snapp_max_vendor,
+                    COALESCE(sc.title, sh.competitor_title) as snapp_title,
+                    COALESCE(sc.image_url, sh.competitor_image) as snapp_image,
+                    COALESCE(sc.updated_at, sh.extracted_at) as snapp_updated_at,
+                    -- Latest Okala info (multi-shop catalog summary + matcher history fallback)
+                    COALESCE(NULLIF(oc.min_base_price, 0), NULLIF(oc.price, 0), oh.competitor_price) as okala_orig_price,
+                    COALESCE(NULLIF(oc.min_price, 0), NULLIF(oc.discounted_price, 0), oh.competitor_discounted_price) as okala_price,
+                    COALESCE(oc.discount_percentage, oh.competitor_discount_percentage, 0) as okala_discount_percent,
+                    COALESCE(NULLIF(oc.min_price, 0), NULLIF(oc.discounted_price, 0), oh.competitor_discounted_price, 0) as okala_min_price,
+                    COALESCE(NULLIF(oc.max_price, 0), NULLIF(oc.min_price, 0), NULLIF(oc.discounted_price, 0), oh.competitor_discounted_price, 0) as okala_max_price,
+                    GREATEST(COALESCE(oc.max_discount_percentage, 0), COALESCE(oc.discount_percentage, 0), COALESCE(oh.competitor_discount_percentage, 0)) as okala_max_discount_percent,
+                    COALESCE(oc.shops_count, IF(oh.competitor_discounted_price > 0, 1, 0)) as okala_shops_count,
+                    COALESCE(oc.min_vendor_name, oc.vendor_name) as okala_min_vendor,
+                    COALESCE(oc.max_vendor_name, oc.vendor_name) as okala_max_vendor,
+                    COALESCE(oc.title, oh.competitor_title) as okala_title,
+                    COALESCE(oc.image_url, oh.competitor_image) as okala_image,
+                    COALESCE(oc.updated_at, oh.extracted_at) as okala_updated_at
                 FROM product_mapping m
                 LEFT JOIN varanegar v ON m.my_product_code = v.my_product_code
+                LEFT JOIN competitor_products sc ON sc.platform = 'snapp' AND sc.platform_product_id = m.snap_product_code
+                LEFT JOIN competitor_products oc ON oc.platform = 'okala' AND oc.platform_product_id = m.okala_product_code
                 LEFT JOIN (
                     SELECT h1.* FROM matcher_price_history h1
                     INNER JOIN (
@@ -880,9 +911,12 @@ class DataStore
             if ($statusFilter === 'overpriced' && $compStatusKey !== 'overpriced') continue;
             if ($statusFilter === 'underpriced' && $compStatusKey !== 'underpriced') continue;
             if ($statusFilter === 'parity' && $compStatusKey !== 'parity') continue;
-            if ($statusFilter === 'has_discount' && $snappDiscount <= 0 && $okalaDiscount <= 0 && $ourDiscountPercent <= 0) continue;
-            if ($statusFilter === 'our_discount_higher' && ($ourDiscountPercent <= max($snappDiscount, $okalaDiscount))) continue;
-            if ($statusFilter === 'comp_discount_higher' && (max($snappDiscount, $okalaDiscount) <= $ourDiscountPercent)) continue;
+            $maxSnappDisc = max($snappDiscount, (int) ($row['snapp_max_discount_percent'] ?? 0));
+            $maxOkalaDisc = max($okalaDiscount, (int) ($row['okala_max_discount_percent'] ?? 0));
+            $bestCompDisc = max($maxSnappDisc, $maxOkalaDisc);
+            if ($statusFilter === 'has_discount' && $bestCompDisc <= 0 && $ourDiscountPercent <= 0) continue;
+            if ($statusFilter === 'our_discount_higher' && ($ourDiscountPercent <= $bestCompDisc)) continue;
+            if ($statusFilter === 'comp_discount_higher' && ($bestCompDisc <= $ourDiscountPercent)) continue;
 
             $items[] = [
                 'id'                      => (int) $row['id'],
@@ -896,18 +930,30 @@ class DataStore
                 'company_price'           => $companyPrice,
                 'consumer_price'          => $consumerPrice,
                 'our_discount_percent'    => $ourDiscountPercent,
-                'snapp_orig_price'        => $snappOrigPrice,
-                'snapp_price'             => $snappPrice,
-                'snapp_discount_percent'  => $snappDiscount,
-                'snapp_title'             => $row['snapp_title'] ?: null,
-                'snapp_image'             => $row['snapp_image'] ?: null,
-                'snapp_updated_at'        => $row['snapp_updated_at'] ?: null,
-                'okala_orig_price'        => $okalaOrigPrice,
-                'okala_price'             => $okalaPrice,
-                'okala_discount_percent'  => $okalaDiscount,
-                'okala_title'             => $row['okala_title'] ?: null,
-                'okala_image'             => $row['okala_image'] ?: null,
-                'okala_updated_at'        => $row['okala_updated_at'] ?: null,
+                'snapp_orig_price'           => $snappOrigPrice,
+                'snapp_price'                => $snappPrice,
+                'snapp_discount_percent'     => $snappDiscount,
+                'snapp_min_price'            => (float) ($row['snapp_min_price'] ?? 0),
+                'snapp_max_price'            => (float) ($row['snapp_max_price'] ?? 0),
+                'snapp_max_discount_percent' => (int) ($row['snapp_max_discount_percent'] ?? $snappDiscount),
+                'snapp_shops_count'          => (int) ($row['snapp_shops_count'] ?? 0),
+                'snapp_min_vendor'           => $row['snapp_min_vendor'] ?: null,
+                'snapp_max_vendor'           => $row['snapp_max_vendor'] ?: null,
+                'snapp_title'                => $row['snapp_title'] ?: null,
+                'snapp_image'                => $row['snapp_image'] ?: null,
+                'snapp_updated_at'           => $row['snapp_updated_at'] ?: null,
+                'okala_orig_price'           => $okalaOrigPrice,
+                'okala_price'                => $okalaPrice,
+                'okala_discount_percent'     => $okalaDiscount,
+                'okala_min_price'            => (float) ($row['okala_min_price'] ?? 0),
+                'okala_max_price'            => (float) ($row['okala_max_price'] ?? 0),
+                'okala_max_discount_percent' => (int) ($row['okala_max_discount_percent'] ?? $okalaDiscount),
+                'okala_shops_count'          => (int) ($row['okala_shops_count'] ?? 0),
+                'okala_min_vendor'           => $row['okala_min_vendor'] ?: null,
+                'okala_max_vendor'           => $row['okala_max_vendor'] ?: null,
+                'okala_title'                => $row['okala_title'] ?: null,
+                'okala_image'                => $row['okala_image'] ?: null,
+                'okala_updated_at'           => $row['okala_updated_at'] ?: null,
                 'competitor_status_key'   => $compStatusKey,
                 'competitor_status_label' => $compStatusLabel,
                 'price_diff_amount'       => $priceDiffAmount,
@@ -1088,19 +1134,20 @@ class DataStore
             $params[] = $brand;
         }
 
-        // Supplier / Vendor Filter
+        // Supplier / Vendor Filter (matches across all per-shop offers in competitor_product_offers)
         $vendor = trim($vendor);
         if ($vendor !== '') {
-            $where[] = "vendor_name = ?";
-            $types .= "s";
+            $where[] = "(vendor_name = ? OR EXISTS (SELECT 1 FROM competitor_product_offers o WHERE o.platform = competitor_products.platform AND o.platform_product_id = competitor_products.platform_product_id AND o.vendor_name = ?))";
+            $types .= "ss";
+            $params[] = $vendor;
             $params[] = $vendor;
         }
 
-        // Discount Filter
+        // Discount Filter (checks max discount across all shops as well as primary offer)
         if ($discountFilter === 'discounted') {
-            $where[] = "discount_percentage > 0";
+            $where[] = "(discount_percentage > 0 OR max_discount_percentage > 0)";
         } elseif ($discountFilter === 'high_discount') {
-            $where[] = "discount_percentage >= 20";
+            $where[] = "GREATEST(discount_percentage, max_discount_percentage) >= 20";
         } elseif ($discountFilter === 'in_stock') {
             $where[] = "(stock_count IS NULL OR stock_count > 0)";
         }
@@ -1123,21 +1170,27 @@ class DataStore
 
         // 2. Validate sort columns
         $validSorts = [
-            'updated_at'          => 'updated_at',
-            'created_at'          => 'created_at',
-            'price'               => 'price',
-            'discounted_price'    => 'discounted_price',
-            'discount_percentage' => 'discount_percentage',
-            'title'               => 'title',
-            'platform_product_id' => 'platform_product_id',
+            'updated_at'              => 'updated_at',
+            'created_at'              => 'created_at',
+            'price'                   => 'price',
+            'discounted_price'        => 'discounted_price',
+            'min_price'               => 'min_price',
+            'max_price'               => 'max_price',
+            'discount_percentage'     => 'max_discount_percentage',
+            'max_discount_percentage' => 'max_discount_percentage',
+            'shops_count'             => 'shops_count',
+            'title'                   => 'title',
+            'platform_product_id'     => 'platform_product_id',
         ];
         $sortColumn = $validSorts[$sortBy] ?? 'updated_at';
         $sortDirection = (strtolower($sortDir) === 'asc') ? 'ASC' : 'DESC';
 
         // 3. Fetch Page Rows
         $sql = "SELECT id, platform, platform_product_id, title, brand_name, category_name,
-                       price, discounted_price, discount_percentage, stock_count, 
-                       image_url, vendor_name, created_at, updated_at
+                       price, discounted_price, discount_percentage,
+                       min_price, max_price, min_base_price, max_base_price, max_discount_percentage,
+                       shops_count, min_vendor_name, max_vendor_name,
+                       stock_count, image_url, vendor_name, city, created_at, updated_at
                 FROM competitor_products 
                 WHERE {$whereClause}
                 ORDER BY {$sortColumn} {$sortDirection}
@@ -1147,6 +1200,7 @@ class DataStore
         $paramsWithLimit = array_merge($params, [$limit, $offset]);
 
         $rows = [];
+        $pagePids = [];
         $stmt = $this->conn->prepare($sql);
         if ($stmt) {
             $stmt->bind_param($typesWithLimit, ...$paramsWithLimit);
@@ -1156,10 +1210,31 @@ class DataStore
                 $row['price'] = (float) $row['price'];
                 $row['discounted_price'] = (float) $row['discounted_price'];
                 $row['discount_percentage'] = (int) $row['discount_percentage'];
+                $row['min_price'] = (float) ($row['min_price'] > 0 ? $row['min_price'] : $row['discounted_price']);
+                $row['max_price'] = (float) ($row['max_price'] > 0 ? $row['max_price'] : $row['discounted_price']);
+                $row['min_base_price'] = (float) ($row['min_base_price'] > 0 ? $row['min_base_price'] : $row['price']);
+                $row['max_base_price'] = (float) ($row['max_base_price'] > 0 ? $row['max_base_price'] : $row['price']);
+                $row['max_discount_percentage'] = max((int) ($row['max_discount_percentage'] ?? 0), $row['discount_percentage']);
+                $row['shops_count'] = (int) ($row['shops_count'] ?? 0);
                 $rows[] = $row;
+                $pagePids[] = (string) $row['platform_product_id'];
             }
             $stmt->close();
         }
+
+        // Batch-load per-shop offers for this page cleanly (1 query instead of N+1)
+        $offersMap = $this->getProductOffersBatch($platform, $pagePids);
+        foreach ($rows as &$r) {
+            $pid = (string) $r['platform_product_id'];
+            $offers = $offersMap[$pid] ?? [];
+            $r['offers'] = $offers;
+            if ($r['shops_count'] <= 0 && !empty($offers)) {
+                $r['shops_count'] = count($offers);
+            } elseif ($r['shops_count'] <= 0 && $r['discounted_price'] > 0) {
+                $r['shops_count'] = 1;
+            }
+        }
+        unset($r);
 
         return [
             'data'        => $rows,
@@ -1168,6 +1243,81 @@ class DataStore
             'limit'       => $limit,
             'total_pages' => (int) ceil($total / $limit),
         ];
+    }
+
+    /**
+     * Batch-load all per-shop offers for a list of product IDs on a platform.
+     *
+     * @param string $platform
+     * @param array<int, string> $productIds
+     * @return array<string, array<int, array<string, mixed>>>
+     */
+    public function getProductOffersBatch(string $platform, array $productIds): array
+    {
+        if (!$this->isHealthy() || $productIds === []) {
+            return [];
+        }
+
+        $platform = ($platform === 'okala') ? 'okala' : 'snapp';
+        $uniqueIds = array_values(array_unique(array_filter(array_map('strval', $productIds), static fn(string $v): bool => $v !== '')));
+        if ($uniqueIds === []) {
+            return [];
+        }
+
+        $offersByPid = [];
+        foreach (array_chunk($uniqueIds, 200) as $chunk) {
+            $placeholders = implode(', ', array_fill(0, count($chunk), '?'));
+            $sql = "SELECT platform_product_id, shop_key, vendor_name, store_id, city,
+                           price, discounted_price, discount_percentage, stock_count, updated_at
+                    FROM competitor_product_offers
+                    WHERE platform = ? AND platform_product_id IN ({$placeholders})
+                    ORDER BY CASE WHEN discounted_price > 0 THEN 0 ELSE 1 END ASC,
+                             discounted_price ASC,
+                             discount_percentage DESC,
+                             vendor_name ASC";
+            $stmt = $this->conn->prepare($sql);
+            if (!$stmt) {
+                continue;
+            }
+            $types = 's' . str_repeat('s', count($chunk));
+            $params = array_merge([$platform], $chunk);
+            $stmt->bind_param($types, ...$params);
+            if ($stmt->execute()) {
+                $res = $stmt->get_result();
+                if ($res) {
+                    while ($row = $res->fetch_assoc()) {
+                        $pid = (string) $row['platform_product_id'];
+                        $offersByPid[$pid][] = [
+                            'shop_key'            => (string) $row['shop_key'],
+                            'vendor_name'         => (string) $row['vendor_name'],
+                            'store_id'            => $row['store_id'] !== null ? (string) $row['store_id'] : null,
+                            'city'                => (string) ($row['city'] ?: 'عمومی'),
+                            'price'               => (float) $row['price'],
+                            'discounted_price'    => (float) $row['discounted_price'],
+                            'discount_percentage' => (int) $row['discount_percentage'],
+                            'stock_count'         => $row['stock_count'] !== null ? (int) $row['stock_count'] : null,
+                            'updated_at'          => (string) $row['updated_at'],
+                            'updated_at_jalali'   => JalaliDate::format($row['updated_at'] ?? null, 'Y/m/d H:i'),
+                        ];
+                    }
+                    $res->free();
+                }
+            }
+            $stmt->close();
+        }
+
+        return $offersByPid;
+    }
+
+    /**
+     * Load all per-shop offers for a single product.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function getProductOffers(string $platform, string $productId): array
+    {
+        $map = $this->getProductOffersBatch($platform, [$productId]);
+        return $map[$productId] ?? [];
     }
 
     /**
@@ -1184,6 +1334,8 @@ class DataStore
                 'discounted_products' => 0,
                 'avg_discount_pct'    => 0,
                 'in_stock_products'   => 0,
+                'total_offers'        => 0,
+                'multi_shop_products' => 0,
                 'last_updated'        => null,
             ];
         }
@@ -1191,12 +1343,23 @@ class DataStore
         $platform = ($platform === 'okala') ? 'okala' : 'snapp';
         $sql = "SELECT 
                     COUNT(*) as total_products,
-                    SUM(CASE WHEN discount_percentage > 0 THEN 1 ELSE 0 END) as discounted_products,
-                    ROUND(AVG(CASE WHEN discount_percentage > 0 THEN discount_percentage ELSE NULL END), 1) as avg_discount_pct,
+                    SUM(CASE WHEN GREATEST(discount_percentage, max_discount_percentage) > 0 THEN 1 ELSE 0 END) as discounted_products,
+                    ROUND(AVG(CASE WHEN GREATEST(discount_percentage, max_discount_percentage) > 0 THEN GREATEST(discount_percentage, max_discount_percentage) ELSE NULL END), 1) as avg_discount_pct,
                     SUM(CASE WHEN stock_count IS NULL OR stock_count > 0 THEN 1 ELSE 0 END) as in_stock_products,
+                    SUM(CASE WHEN shops_count > 1 THEN 1 ELSE 0 END) as multi_shop_products,
                     MAX(updated_at) as last_updated
                 FROM competitor_products
                 WHERE platform = ?";
+
+        $totalOffers = 0;
+        $stmtOffers = $this->conn->prepare("SELECT COUNT(*) as cnt FROM competitor_product_offers WHERE platform = ?");
+        if ($stmtOffers) {
+            $stmtOffers->bind_param('s', $platform);
+            $stmtOffers->execute();
+            $rowO = $stmtOffers->get_result()->fetch_assoc();
+            $totalOffers = (int) ($rowO['cnt'] ?? 0);
+            $stmtOffers->close();
+        }
 
         $stmt = $this->conn->prepare($sql);
         if ($stmt) {
@@ -1211,6 +1374,8 @@ class DataStore
                     'discounted_products' => (int) ($row['discounted_products'] ?? 0),
                     'avg_discount_pct'    => (float) ($row['avg_discount_pct'] ?? 0),
                     'in_stock_products'   => (int) ($row['in_stock_products'] ?? 0),
+                    'total_offers'        => $totalOffers,
+                    'multi_shop_products' => (int) ($row['multi_shop_products'] ?? 0),
                     'last_updated'        => $row['last_updated'] ?? null,
                     'last_updated_jalali' => JalaliDate::format($row['last_updated'] ?? null, 'Y/m/d H:i'),
                 ];
@@ -1222,23 +1387,25 @@ class DataStore
             'discounted_products' => 0,
             'avg_discount_pct'    => 0,
             'in_stock_products'   => 0,
+            'total_offers'        => 0,
+            'multi_shop_products' => 0,
             'last_updated'        => null,
             'last_updated_jalali' => '—',
         ];
     }
 
     /**
-     * Get detailed price history for a specific competitor product
+     * Get detailed price history and per-shop offers for a specific competitor product
      *
      * @param string $platform 'snapp' or 'okala'
      * @param string $productId Platform product ID
      * @param int $limit
-     * @return array{history: array<int, array<string, mixed>>, stats: array<string, mixed>}
+     * @return array{product: array<string, mixed>|null, offers: array<int, array<string, mixed>>, history: array<int, array<string, mixed>>, stats: array<string, mixed>}
      */
     public function getCompetitorDetailedPriceHistory(string $platform, string $productId, int $limit = 60): array
     {
         if (!$this->isHealthy()) {
-            return ['history' => [], 'stats' => []];
+            return ['product' => null, 'offers' => [], 'history' => [], 'stats' => []];
         }
 
         $platform = ($platform === 'okala') ? 'okala' : 'snapp';
@@ -1246,7 +1413,15 @@ class DataStore
 
         // Fetch product info
         $prodInfo = null;
-        $stmtProd = $this->conn->prepare("SELECT platform, platform_product_id, title, brand_name, category_name, price, discounted_price, discount_percentage, image_url, vendor_name, updated_at FROM competitor_products WHERE platform = ? AND platform_product_id = ?");
+        $stmtProd = $this->conn->prepare(
+            "SELECT platform, platform_product_id, title, brand_name, category_name,
+                    price, discounted_price, discount_percentage,
+                    min_price, max_price, min_base_price, max_base_price, max_discount_percentage,
+                    shops_count, min_vendor_name, max_vendor_name,
+                    image_url, vendor_name, city, updated_at
+             FROM competitor_products
+             WHERE platform = ? AND platform_product_id = ?"
+        );
         if ($stmtProd) {
             $stmtProd->bind_param('ss', $platform, $productId);
             $stmtProd->execute();
@@ -1254,8 +1429,20 @@ class DataStore
             $stmtProd->close();
         }
 
+        $offers = $this->getProductOffers($platform, $productId);
+        if ($prodInfo) {
+            $prodInfo['price'] = (float) $prodInfo['price'];
+            $prodInfo['discounted_price'] = (float) $prodInfo['discounted_price'];
+            $prodInfo['discount_percentage'] = (int) $prodInfo['discount_percentage'];
+            $prodInfo['min_price'] = (float) ($prodInfo['min_price'] > 0 ? $prodInfo['min_price'] : $prodInfo['discounted_price']);
+            $prodInfo['max_price'] = (float) ($prodInfo['max_price'] > 0 ? $prodInfo['max_price'] : $prodInfo['discounted_price']);
+            $prodInfo['max_discount_percentage'] = max((int) ($prodInfo['max_discount_percentage'] ?? 0), $prodInfo['discount_percentage']);
+            $prodInfo['shops_count'] = max((int) ($prodInfo['shops_count'] ?? 0), count($offers));
+            $prodInfo['updated_at_jalali'] = JalaliDate::format($prodInfo['updated_at'] ?? null, 'Y/m/d H:i');
+        }
+
         // Fetch history points
-        $sql = "SELECT id, platform, platform_product_id, price, discounted_price, discount_percentage, recorded_at
+        $sql = "SELECT id, platform, platform_product_id, price, discounted_price, discount_percentage, vendor_name, shop_key, recorded_at
                 FROM competitor_price_history
                 WHERE platform = ? AND platform_product_id = ?
                 ORDER BY recorded_at ASC";
@@ -1307,26 +1494,34 @@ class DataStore
             $reversed = array_slice($reversed, 0, $limit);
         }
 
-        // Calculate summary statistics
-        $minPrice = !empty($prices) ? min($prices) : (float)($prodInfo['discounted_price'] ?? 0);
-        $maxPrice = !empty($prices) ? max($prices) : (float)($prodInfo['discounted_price'] ?? 0);
-        $avgPrice = !empty($prices) ? round(array_sum($prices) / count($prices)) : (float)($prodInfo['discounted_price'] ?? 0);
-        $firstPrice = !empty($prices) ? $prices[0] : (float)($prodInfo['discounted_price'] ?? 0);
-        $latestPrice = !empty($prices) ? end($prices) : (float)($prodInfo['discounted_price'] ?? 0);
+        // Cross-shop live range + history min/max
+        $offerPrices = array_values(array_filter(array_map(static fn(array $o): float => (float) ($o['discounted_price'] ?? 0), $offers), static fn(float $p): bool => $p > 0));
+        $shopMinPrice = !empty($offerPrices) ? min($offerPrices) : (float) ($prodInfo['min_price'] ?? $prodInfo['discounted_price'] ?? 0);
+        $shopMaxPrice = !empty($offerPrices) ? max($offerPrices) : (float) ($prodInfo['max_price'] ?? $prodInfo['discounted_price'] ?? 0);
+        $minPrice = !empty($offerPrices) ? $shopMinPrice : (!empty($prices) ? min($prices) : (float) ($prodInfo['discounted_price'] ?? 0));
+        $maxPrice = !empty($offerPrices) ? $shopMaxPrice : (!empty($prices) ? max($prices) : (float) ($prodInfo['discounted_price'] ?? 0));
+        $avgPrice = !empty($offerPrices)
+            ? round(array_sum($offerPrices) / count($offerPrices))
+            : (!empty($prices) ? round(array_sum($prices) / count($prices)) : (float) ($prodInfo['discounted_price'] ?? 0));
+        $firstPrice = !empty($prices) ? $prices[0] : (float) ($prodInfo['discounted_price'] ?? 0);
+        $latestPrice = !empty($prices) ? end($prices) : (float) ($prodInfo['discounted_price'] ?? 0);
 
         $overallChangeAmount = round($latestPrice - $firstPrice);
         $overallChangePct = ($firstPrice > 0) ? round((($latestPrice - $firstPrice) / $firstPrice) * 100, 1) : 0.0;
 
         return [
             'product' => $prodInfo,
+            'offers'  => $offers,
             'history' => $reversed,
             'stats'   => [
                 'total_records'          => count($historyPoints),
+                'shops_count'            => max(count($offers), (int) ($prodInfo['shops_count'] ?? 0)),
                 'current_price'          => $latestPrice,
                 'initial_price'          => $firstPrice,
                 'min_price'              => $minPrice,
                 'max_price'              => $maxPrice,
                 'avg_price'              => $avgPrice,
+                'max_discount_pct'       => (int) ($prodInfo['max_discount_percentage'] ?? 0),
                 'overall_change_amount'  => $overallChangeAmount,
                 'overall_change_pct'     => $overallChangePct,
             ],
@@ -1364,7 +1559,13 @@ class DataStore
         }
 
         $suppliers = [];
-        $resSup = $this->conn->query("SELECT DISTINCT vendor_name FROM competitor_products WHERE platform = '{$platform}' AND vendor_name IS NOT NULL AND vendor_name != '' ORDER BY vendor_name ASC");
+        $resSup = $this->conn->query(
+            "SELECT DISTINCT vendor_name FROM (
+                SELECT vendor_name FROM competitor_product_offers WHERE platform = '{$platform}' AND vendor_name IS NOT NULL AND vendor_name != ''
+                UNION
+                SELECT vendor_name FROM competitor_products WHERE platform = '{$platform}' AND vendor_name IS NOT NULL AND vendor_name != ''
+            ) v ORDER BY vendor_name ASC"
+        );
         if ($resSup) {
             while ($r = $resSup->fetch_row()) {
                 $suppliers[] = $r[0];
@@ -1625,6 +1826,59 @@ class DataStore
     }
 
     /**
+     * Find a competitor shop by platform and store_id / vendor code
+     */
+    public function findCompetitorShopByStoreId(string $platform, string $storeId, int $excludeId = 0): ?array
+    {
+        if (!$this->isHealthy()) {
+            return null;
+        }
+        $platform = ($platform === 'okala') ? 'okala' : 'snapp';
+        $storeId = trim($storeId);
+        if ($storeId === '') {
+            return null;
+        }
+
+        $sql = "SELECT id, platform, name, city, latitude, longitude, store_id, is_active, created_at, updated_at
+                FROM competitor_shops WHERE platform = ? AND store_id = ?";
+        if ($excludeId > 0) {
+            $sql .= " AND id <> ?";
+        }
+        $sql .= " LIMIT 1";
+
+        $stmt = $this->conn->prepare($sql);
+        if (!$stmt) {
+            return null;
+        }
+        if ($excludeId > 0) {
+            $stmt->bind_param('ssi', $platform, $storeId, $excludeId);
+        } else {
+            $stmt->bind_param('ss', $platform, $storeId);
+        }
+        $stmt->execute();
+        $res = $stmt->get_result();
+        $row = $res->fetch_assoc();
+        $stmt->close();
+
+        if (!$row) {
+            return null;
+        }
+
+        return [
+            'id'         => (int) $row['id'],
+            'platform'   => (string) $row['platform'],
+            'name'       => (string) $row['name'],
+            'city'       => (string) $row['city'],
+            'latitude'   => $row['latitude'] !== null ? (float) $row['latitude'] : null,
+            'longitude'  => $row['longitude'] !== null ? (float) $row['longitude'] : null,
+            'store_id'   => $row['store_id'] !== null ? (string) $row['store_id'] : null,
+            'is_active'  => (int) $row['is_active'] === 1,
+            'created_at' => (string) $row['created_at'],
+            'updated_at' => (string) $row['updated_at'],
+        ];
+    }
+
+    /**
      * Add a new competitor shop/coordinate
      */
     public function addCompetitorShop(array $data): int
@@ -1748,5 +2002,274 @@ class DataStore
         $stmt->close();
 
         return $res;
+    }
+
+    /**
+     * Find an existing competitor product by platform and platform product code.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function findCompetitorProductByCode(string $platform, string $productCode): ?array
+    {
+        if (!$this->isHealthy()) {
+            return null;
+        }
+
+        $platform = ($platform === 'okala') ? 'okala' : 'snapp';
+        $productCode = trim($productCode);
+        if ($productCode === '') {
+            return null;
+        }
+
+        $stmt = $this->conn->prepare(
+            "SELECT id, platform, platform_product_id, title, brand_name, category_name,
+                    price, discounted_price, discount_percentage,
+                    min_price, max_price, min_base_price, max_base_price, max_discount_percentage,
+                    shops_count, min_vendor_name, max_vendor_name,
+                    stock_count, image_url, vendor_name, city, updated_at
+             FROM competitor_products
+             WHERE platform = ? AND platform_product_id = ?
+             LIMIT 1"
+        );
+        if (!$stmt) {
+            return null;
+        }
+
+        $stmt->bind_param('ss', $platform, $productCode);
+        $stmt->execute();
+        $res = $stmt->get_result();
+        $row = $res ? $res->fetch_assoc() : null;
+        if ($res) {
+            $res->free();
+        }
+        $stmt->close();
+
+        if (!$row) {
+            return null;
+        }
+
+        $offers = $this->getProductOffers($platform, $productCode);
+
+        return [
+            'id'                      => (int) $row['id'],
+            'platform'                => (string) $row['platform'],
+            'platform_product_id'     => (string) $row['platform_product_id'],
+            'title'                   => (string) $row['title'],
+            'brand_name'              => $row['brand_name'] !== null ? (string) $row['brand_name'] : null,
+            'category_name'           => $row['category_name'] !== null ? (string) $row['category_name'] : null,
+            'price'                   => (float) $row['price'],
+            'discounted_price'        => (float) $row['discounted_price'],
+            'discount_percentage'     => (int) $row['discount_percentage'],
+            'min_price'               => (float) ($row['min_price'] > 0 ? $row['min_price'] : $row['discounted_price']),
+            'max_price'               => (float) ($row['max_price'] > 0 ? $row['max_price'] : $row['discounted_price']),
+            'max_discount_percentage' => max((int) ($row['max_discount_percentage'] ?? 0), (int) $row['discount_percentage']),
+            'shops_count'             => max((int) ($row['shops_count'] ?? 0), count($offers)),
+            'min_vendor_name'         => $row['min_vendor_name'] !== null ? (string) $row['min_vendor_name'] : ($row['vendor_name'] !== null ? (string) $row['vendor_name'] : null),
+            'max_vendor_name'         => $row['max_vendor_name'] !== null ? (string) $row['max_vendor_name'] : ($row['vendor_name'] !== null ? (string) $row['vendor_name'] : null),
+            'stock_count'             => $row['stock_count'] !== null ? (int) $row['stock_count'] : null,
+            'image_url'               => $row['image_url'] !== null ? (string) $row['image_url'] : null,
+            'vendor_name'             => $row['vendor_name'] !== null ? (string) $row['vendor_name'] : null,
+            'city'                    => $row['city'] !== null ? (string) $row['city'] : null,
+            'updated_at'              => (string) $row['updated_at'],
+            'offers'                  => $offers,
+        ];
+    }
+
+    /**
+     * Insert a manually entered competitor product, rejecting duplicate product codes on the same platform.
+     *
+     * @param array<string, mixed> $data
+     * @return array<string, mixed>
+     */
+    public function createManualCompetitorProduct(array $data): array
+    {
+        if (!$this->isHealthy()) {
+            return ['success' => false, 'code' => 'DB_ERROR', 'message' => 'اتصال به پایگاه داده برقرار نیست.'];
+        }
+
+        $rawPlatform = strtolower(trim((string) ($data['platform'] ?? '')));
+        if (!in_array($rawPlatform, ['snapp', 'okala'], true)) {
+            return ['success' => false, 'code' => 'VALIDATION_ERROR', 'message' => 'پلتفرم نامعتبر است.'];
+        }
+
+        $productCode = trim((string) ($data['platform_product_id'] ?? $data['code'] ?? ''));
+        if ($productCode === '') {
+            return ['success' => false, 'code' => 'VALIDATION_ERROR', 'message' => 'کد کالا الزامی است.'];
+        }
+        if (mb_strlen($productCode) > 64) {
+            return ['success' => false, 'code' => 'VALIDATION_ERROR', 'message' => 'کد کالا نباید بیشتر از ۶۴ کاراکتر باشد.'];
+        }
+
+        $title = trim((string) ($data['title'] ?? ''));
+        if ($title === '') {
+            return ['success' => false, 'code' => 'VALIDATION_ERROR', 'message' => 'نام کالا الزامی است.'];
+        }
+        $title = mb_substr($title, 0, 512);
+
+        $price = isset($data['price']) && is_numeric($data['price']) ? (float) $data['price'] : 0.0;
+        if ($price <= 0) {
+            return ['success' => false, 'code' => 'VALIDATION_ERROR', 'message' => 'قیمت پایه باید بزرگ‌تر از صفر باشد.'];
+        }
+
+        $hasDiscounted = isset($data['discounted_price']) && $data['discounted_price'] !== '' && $data['discounted_price'] !== null;
+        $discountedPrice = $hasDiscounted && is_numeric($data['discounted_price'])
+            ? (float) $data['discounted_price']
+            : $price;
+        if ($discountedPrice <= 0) {
+            $discountedPrice = $price;
+        }
+        if ($discountedPrice > $price) {
+            return ['success' => false, 'code' => 'VALIDATION_ERROR', 'message' => 'قیمت نهایی نمی‌تواند بیشتر از قیمت پایه باشد.'];
+        }
+
+        $discountPct = ($price > 0 && $discountedPrice < $price)
+            ? (int) round((($price - $discountedPrice) / $price) * 100)
+            : 0;
+
+        $city = trim((string) ($data['city'] ?? ''));
+        if ($city === '') {
+            $city = 'عمومی';
+        }
+        $city = mb_substr($city, 0, 100);
+
+        $brandName = trim((string) ($data['brand_name'] ?? ''));
+        if ($brandName === '') {
+            $brandName = (string) (Matcher::extractBrand($title) ?? 'عمومی');
+        }
+        $brandName = mb_substr($brandName, 0, 255);
+
+        $categoryName = trim((string) ($data['category_name'] ?? ''));
+        if ($categoryName === '') {
+            $categoryName = 'عمومی';
+        }
+        $categoryName = mb_substr($categoryName, 0, 255);
+
+        $vendorName = trim((string) ($data['vendor_name'] ?? ''));
+        if ($vendorName === '') {
+            $baseLabel = $rawPlatform === 'okala' ? 'اکالا' : 'اسنپ اکسپرس';
+            $vendorName = $city !== 'عمومی' ? "{$baseLabel} ({$city} - دستی)" : "{$baseLabel} (ثبت دستی)";
+        }
+        $vendorName = mb_substr($vendorName, 0, 255);
+
+        $stockRaw = $data['stock_count'] ?? null;
+        $stockCount = null;
+        if ($stockRaw !== null && $stockRaw !== '') {
+            if (!is_numeric($stockRaw) || (int) $stockRaw < 0) {
+                return ['success' => false, 'code' => 'VALIDATION_ERROR', 'message' => 'تعداد موجودی باید عدد صحیح نامنفی باشد.'];
+            }
+            $stockCount = (int) $stockRaw;
+        }
+
+        $imageRaw = trim((string) ($data['image_url'] ?? ''));
+        $imageUrl = null;
+        if ($imageRaw !== '') {
+            if (!preg_match('#^https?://#i', $imageRaw)) {
+                return ['success' => false, 'code' => 'VALIDATION_ERROR', 'message' => 'لینک تصویر باید با http:// یا https:// شروع شود.'];
+            }
+            $imageUrl = mb_substr($imageRaw, 0, 1024);
+        }
+
+        // Enforce duplicate code check before inserting
+        $existing = $this->findCompetitorProductByCode($rawPlatform, $productCode);
+        if ($existing !== null) {
+            return [
+                'success'  => false,
+                'code'     => 'DUPLICATE_CODE',
+                'message'  => "کد کالا «{$productCode}» قبلاً برای محصول «{$existing['title']}» در این پلتفرم ثبت شده است.",
+                'existing' => $existing,
+            ];
+        }
+
+        $this->conn->begin_transaction();
+        try {
+            $shopKey = $rawPlatform . '_manual_' . substr(md5(mb_strtolower($vendorName . '|' . $city)), 0, 16);
+            $shopsCount = 1;
+
+            $stmtIn = $this->conn->prepare(
+                "INSERT INTO competitor_products
+                    (platform, platform_product_id, title, brand_name, category_name, price, discounted_price, discount_percentage, min_price, max_price, min_base_price, max_base_price, max_discount_percentage, shops_count, min_vendor_name, max_vendor_name, stock_count, image_url, vendor_name, city, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())"
+            );
+            if (!$stmtIn) {
+                throw new RuntimeException('Insert prepare failed: ' . $this->conn->error);
+            }
+
+            $stmtIn->bind_param(
+                'sssssddiddddiississs',
+                $rawPlatform,
+                $productCode,
+                $title,
+                $brandName,
+                $categoryName,
+                $price,
+                $discountedPrice,
+                $discountPct,
+                $discountedPrice,
+                $discountedPrice,
+                $price,
+                $price,
+                $discountPct,
+                $shopsCount,
+                $vendorName,
+                $vendorName,
+                $stockCount,
+                $imageUrl,
+                $vendorName,
+                $city
+            );
+
+            if (!$stmtIn->execute()) {
+                $errno = $stmtIn->errno;
+                $err = $stmtIn->error;
+                $stmtIn->close();
+                if ($errno === 1062) {
+                    $this->conn->rollback();
+                    $conflict = $this->findCompetitorProductByCode($rawPlatform, $productCode);
+                    $conflictTitle = $conflict ? $conflict['title'] : $productCode;
+                    return [
+                        'success'  => false,
+                        'code'     => 'DUPLICATE_CODE',
+                        'message'  => "کد کالا «{$productCode}» قبلاً برای محصول «{$conflictTitle}» ثبت شده است.",
+                        'existing' => $conflict,
+                    ];
+                }
+                throw new RuntimeException('Insert failed: ' . $err);
+            }
+            $stmtIn->close();
+
+            $stmtOffer = $this->conn->prepare(
+                "INSERT INTO competitor_product_offers
+                    (platform, platform_product_id, shop_key, vendor_name, store_id, city, price, discounted_price, discount_percentage, stock_count, updated_at)
+                 VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, NOW())"
+            );
+            if ($stmtOffer) {
+                $stmtOffer->bind_param('sssssddii', $rawPlatform, $productCode, $shopKey, $vendorName, $city, $price, $discountedPrice, $discountPct, $stockCount);
+                $stmtOffer->execute();
+                $stmtOffer->close();
+            }
+
+            $stmtHist = $this->conn->prepare(
+                "INSERT INTO competitor_price_history
+                    (platform, platform_product_id, price, discounted_price, discount_percentage, vendor_name, shop_key, recorded_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, NOW())"
+            );
+            if ($stmtHist) {
+                $stmtHist->bind_param('ssddiss', $rawPlatform, $productCode, $price, $discountedPrice, $discountPct, $vendorName, $shopKey);
+                $stmtHist->execute();
+                $stmtHist->close();
+            }
+
+            $this->conn->commit();
+            $created = $this->findCompetitorProductByCode($rawPlatform, $productCode);
+            return [
+                'success' => true,
+                'message' => 'کالای جدید با موفقیت در کاتالوگ ثبت شد.',
+                'product' => $created,
+            ];
+        } catch (Throwable $e) {
+            $this->conn->rollback();
+            error_log('Manual competitor product creation failed: ' . $e->getMessage());
+            return ['success' => false, 'code' => 'DB_ERROR', 'message' => 'خطا در ذخیره‌سازی کالا در پایگاه داده.'];
+        }
     }
 }

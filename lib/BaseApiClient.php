@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/EnvLoader.php';
 require_once __DIR__ . '/HeaderRotator.php';
 require_once __DIR__ . '/RateLimiter.php';
 
@@ -12,12 +13,19 @@ class BaseApiClient
     protected string $baseUrl;
     protected int $timeout;
     protected string $serviceKey;
+    protected ?string $lastError = null;
 
-    public function __construct(string $baseUrl, string $serviceKey = 'default', int $timeout = 10)
+    public function __construct(string $baseUrl, string $serviceKey = 'default', int $timeout = 20)
     {
         $this->baseUrl = rtrim($baseUrl, '/');
         $this->serviceKey = $serviceKey;
-        $this->timeout = $timeout;
+        $envTimeout = (int) env(strtoupper($serviceKey) . '_TIMEOUT', $timeout);
+        $this->timeout = $envTimeout > 0 ? $envTimeout : $timeout;
+    }
+
+    public function getLastError(): ?string
+    {
+        return $this->lastError;
     }
 
     /**
@@ -31,6 +39,7 @@ class BaseApiClient
      */
     public function get(string $endpoint, array $params = [], array $headers = [], int $maxRetries = 2): array
     {
+        $this->lastError = null;
         $url = $this->baseUrl . $endpoint;
         if (!empty($params)) {
             $queryString = http_build_query($params);
@@ -53,16 +62,19 @@ class BaseApiClient
                 $formattedHeaders[] = "{$k}: {$v}";
             }
 
+            $connectTimeout = max(3, (int) env('API_CONNECT_TIMEOUT', 10));
+
             curl_setopt_array($ch, [
                 CURLOPT_URL            => $url,
                 CURLOPT_RETURNTRANSFER => true,
                 CURLOPT_FOLLOWLOCATION => true,
                 CURLOPT_MAXREDIRS      => 5,
                 CURLOPT_TIMEOUT        => $this->timeout,
-                CURLOPT_CONNECTTIMEOUT => 5,
+                CURLOPT_CONNECTTIMEOUT => $connectTimeout,
                 CURLOPT_HTTPHEADER     => $formattedHeaders,
                 CURLOPT_SSL_VERIFYPEER => false,
                 CURLOPT_SSL_VERIFYHOST => false,
+                CURLOPT_IPRESOLVE      => CURL_IPRESOLVE_V4,
                 CURLOPT_ENCODING       => 'gzip,deflate',
             ]);
 
@@ -90,7 +102,7 @@ class BaseApiClient
                 return [
                     'status' => $statusCode,
                     'data'   => $responseBody,
-                    'error'  => 'Non-JSON response',
+                    'error'  => $this->lastError = 'Non-JSON response',
                 ];
             }
 
@@ -100,17 +112,116 @@ class BaseApiClient
             }
 
             // Client error (4xx except 429) -> don't retry unnecessarily
+            $this->lastError = "HTTP {$statusCode} Client Error";
             return [
                 'status' => $statusCode,
                 'data'   => null,
-                'error'  => "HTTP {$statusCode} Client Error",
+                'error'  => $this->lastError,
             ];
         }
 
+        $this->lastError = $lastError ?? 'Unknown request error';
         return [
             'status' => $statusCode,
             'data'   => null,
-            'error'  => $lastError ?? 'Unknown request error',
+            'error'  => $this->lastError,
         ];
+    }
+
+    /**
+     * Execute multiple GET requests concurrently in bounded cURL-multi batches.
+     *
+     * @param array<int, array{key?: string|int, endpoint: string, params?: array<string, mixed>, query?: string}> $requests
+     * @param array<string, string> $headers
+     * @param int|null $timeoutOverride
+     * @param int $concurrency
+     * @return array<string|int, array{status: int, data: mixed, error: string|null}>
+     */
+    protected function getMulti(array $requests, array $headers = [], ?int $timeoutOverride = null, int $concurrency = 10): array
+    {
+        $results = [];
+        if ($requests === []) {
+            return $results;
+        }
+
+        $formattedHeaders = [];
+        foreach ($headers as $k => $v) {
+            $formattedHeaders[] = "{$k}: {$v}";
+        }
+        $connectTimeout = max(3, (int) env('API_CONNECT_TIMEOUT', 10));
+        $reqTimeout = $timeoutOverride !== null && $timeoutOverride > 0 ? $timeoutOverride : $this->timeout;
+        $concurrency = max(1, min(20, $concurrency));
+
+        foreach (array_chunk($requests, $concurrency, true) as $batch) {
+            RateLimiter::throttle($this->serviceKey);
+            $mh = curl_multi_init();
+            $handles = [];
+
+            foreach ($batch as $idx => $req) {
+                $key = $req['key'] ?? $idx;
+                $url = $this->baseUrl . (string) ($req['endpoint'] ?? '');
+                if (!empty($req['query'])) {
+                    $url .= (str_contains($url, '?') ? '&' : '?') . ltrim((string) $req['query'], '?');
+                } elseif (!empty($req['params']) && is_array($req['params'])) {
+                    $qs = http_build_query($req['params']);
+                    if ($qs !== '') {
+                        $url .= (str_contains($url, '?') ? '&' : '?') . $qs;
+                    }
+                }
+
+                $ch = curl_init();
+                curl_setopt_array($ch, [
+                    CURLOPT_URL            => $url,
+                    CURLOPT_RETURNTRANSFER => true,
+                    CURLOPT_FOLLOWLOCATION => true,
+                    CURLOPT_MAXREDIRS      => 5,
+                    CURLOPT_TIMEOUT        => $reqTimeout,
+                    CURLOPT_CONNECTTIMEOUT => $connectTimeout,
+                    CURLOPT_HTTPHEADER     => $formattedHeaders,
+                    CURLOPT_SSL_VERIFYPEER => false,
+                    CURLOPT_SSL_VERIFYHOST => false,
+                    CURLOPT_IPRESOLVE      => CURL_IPRESOLVE_V4,
+                    CURLOPT_ENCODING       => 'gzip,deflate',
+                ]);
+                curl_multi_add_handle($mh, $ch);
+                $handles[] = ['key' => $key, 'ch' => $ch];
+            }
+
+            do {
+                $status = curl_multi_exec($mh, $active);
+                if ($active) {
+                    curl_multi_select($mh, 0.5);
+                }
+            } while ($active && $status === CURLM_OK);
+
+            foreach ($handles as $entry) {
+                $key = $entry['key'];
+                $ch = $entry['ch'];
+                $statusCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                $curlErr = curl_error($ch);
+                $body = curl_multi_getcontent($ch);
+                curl_multi_remove_handle($mh, $ch);
+                curl_close($ch);
+
+                if ($curlErr !== '') {
+                    $results[$key] = ['status' => $statusCode, 'data' => null, 'error' => "cURL error: {$curlErr}"];
+                    continue;
+                }
+                if ($statusCode >= 200 && $statusCode < 300 && is_string($body)) {
+                    $decoded = json_decode($body, true);
+                    $results[$key] = [
+                        'status' => $statusCode,
+                        'data'   => (json_last_error() === JSON_ERROR_NONE) ? $decoded : $body,
+                        'error'  => (json_last_error() === JSON_ERROR_NONE) ? null : 'Non-JSON response',
+                    ];
+                } else {
+                    $results[$key] = ['status' => $statusCode, 'data' => null, 'error' => "HTTP {$statusCode}"];
+                }
+            }
+
+            curl_multi_close($mh);
+        }
+
+        return $results;
     }
 }

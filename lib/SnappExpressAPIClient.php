@@ -34,7 +34,7 @@ class SnappExpressAPIClient extends BaseApiClient
     public function __construct(?string $baseUrl = null)
     {
         $url = $baseUrl ?? env('SNAPP_EXPRESS_BASE_URL', 'https://svc.snapp.market');
-        parent::__construct($url, 'snapp', 12);
+        parent::__construct($url, 'snapp', 20);
     }
 
     /**
@@ -80,49 +80,213 @@ class SnappExpressAPIClient extends BaseApiClient
     }
 
     /**
-     * Search products with primary endpoint and geographic city fallback
+     * Search Snapp Express across ALL active shop clusters concurrently and return aggregated
+     * min/max/discount summaries along with all per-shop offers in offers[].
      *
      * @param string $term Search query
      * @param float|null $customLat Optional custom latitude
      * @param float|null $customLng Optional custom longitude
-     * @param int $limit Max items to return
-     * @return array<int, array<string, mixed>> Normalized products
+     * @param int $limit Max aggregated products to return
+     * @return array<int, array<string, mixed>> Normalized aggregated products with offers[]
      */
     public function search(string $term, ?float $customLat = null, ?float $customLng = null, int $limit = 40): array
+    {
+        $offers = $this->searchOffers($term, $customLat, $customLng, 150);
+        if (empty($offers)) {
+            return [];
+        }
+
+        return ProductNormalizer::aggregateProductOffers($offers, $limit);
+    }
+
+    /**
+     * Search Snapp Express across all active coordinate clusters concurrently,
+     * preserving one offer per (product_id, shop_key) without dropping cross-shop offers.
+     *
+     * @param string $term Search query
+     * @param float|null $customLat Optional custom latitude
+     * @param float|null $customLng Optional custom longitude
+     * @param int $limitPerCoord Max offers extracted per coordinate request
+     * @return array<int, array<string, mixed>> Per-shop normalized offers
+     */
+    public function searchOffers(string $term, ?float $customLat = null, ?float $customLng = null, int $limitPerCoord = 150): array
     {
         $term = trim($term);
         if ($term === '') {
             return [];
         }
 
-        // Build list of coordinates to attempt
         $coordsList = [];
+        $seenCoords = [];
+        $appendCoord = static function (array $coord) use (&$coordsList, &$seenCoords): void {
+            $lat = round((float) ($coord['lat'] ?? 0), 4);
+            $lng = round((float) ($coord['lng'] ?? 0), 4);
+            if ($lat == 0.0 && $lng == 0.0) {
+                return;
+            }
+            $coordKey = $lat . ',' . $lng;
+            if (isset($seenCoords[$coordKey])) {
+                return;
+            }
+            $seenCoords[$coordKey] = true;
+            $coordsList[] = [
+                'lat'  => (float) $coord['lat'],
+                'lng'  => (float) $coord['lng'],
+                'name' => trim((string) ($coord['name'] ?? $coord['city'] ?? 'عمومی')),
+                'city' => trim((string) ($coord['city'] ?? $coord['name'] ?? 'عمومی')),
+            ];
+        };
+
         if ($customLat !== null && $customLng !== null) {
-            $coordsList[] = ['lat' => $customLat, 'lng' => $customLng, 'name' => 'سفارشی', 'city' => 'سفارشی'];
+            $appendCoord(['lat' => $customLat, 'lng' => $customLng, 'name' => 'سفارشی', 'city' => 'سفارشی']);
         }
-        foreach ($this->getActiveShops() as $c) {
-            $coordsList[] = $c;
+        foreach ($this->getActiveShops() as $shop) {
+            $appendCoord($shop);
         }
 
-        foreach ($coordsList as $coord) {
-            $primaryResults = $this->queryPrimaryEndpoint($term, $coord['lat'], $coord['lng'], $limit);
-            if (!empty($primaryResults)) {
-                foreach ($primaryResults as &$it) {
-                    $it['city'] = $coord['name'] ?? 'عمومی';
+        if (empty($coordsList)) {
+            return [];
+        }
+
+        $headers = HeaderRotator::getSnappHeaders();
+        $primaryRequests = [];
+        foreach ($coordsList as $idx => $coord) {
+            $primaryRequests[] = [
+                'key'      => $idx,
+                'endpoint' => '/mobile/v3/search',
+                'params'   => [
+                    'query' => $term,
+                    'page'  => 0,
+                    'size'  => 50,
+                    'lat'   => $coord['lat'],
+                    'long'  => $coord['lng'],
+                ],
+            ];
+        }
+
+        $primaryResponses = $this->getMulti($primaryRequests, $headers, 12, 8);
+        $offers = [];
+        $seenOfferKeys = [];
+        $fallbackRequests = [];
+
+        $appendOffers = static function (array $items) use (&$offers, &$seenOfferKeys): void {
+            foreach ($items as $it) {
+                $id = trim((string) ($it['id'] ?? ''));
+                if ($id === '') {
+                    continue;
                 }
-                return $primaryResults;
-            }
-
-            $fallbackResults = $this->queryFallbackEndpoint($term, $coord['lat'], $coord['lng'], $limit);
-            if (!empty($fallbackResults)) {
-                foreach ($fallbackResults as &$it) {
-                    $it['city'] = $coord['name'] ?? 'عمومی';
+                $shopKey = trim((string) ($it['shop_key'] ?? ($it['vendor_name'] ?? 'default')));
+                $dedupeKey = $id . '|' . $shopKey;
+                if (isset($seenOfferKeys[$dedupeKey])) {
+                    continue;
                 }
-                return $fallbackResults;
+                $seenOfferKeys[$dedupeKey] = true;
+                $offers[] = $it;
+            }
+        };
+
+        foreach ($coordsList as $idx => $coord) {
+            $res = $primaryResponses[$idx] ?? null;
+            $label = $coord['city'] !== '' ? $coord['city'] : ($coord['name'] ?: 'عمومی');
+            $extracted = [];
+            if ($res && ($res['status'] ?? 0) === 200 && is_array($res['data'])) {
+                $extracted = $this->extractPrimaryProducts($res['data'], $limitPerCoord, $label);
+            }
+            if (!empty($extracted)) {
+                $appendOffers($extracted);
+            } else {
+                $fallbackRequests[] = [
+                    'key'      => $idx,
+                    'endpoint' => '/mobile/v3/product-vendors/search',
+                    'params'   => [
+                        'query'      => $term,
+                        'page'       => 0,
+                        'size'       => 50,
+                        'new_search' => 1,
+                        'superType'  => 4,
+                        'lat'        => $coord['lat'],
+                        'long'       => $coord['lng'],
+                    ],
+                ];
             }
         }
 
-        return [];
+        if (!empty($fallbackRequests)) {
+            $fallbackResponses = $this->getMulti($fallbackRequests, $headers, 12, 8);
+            foreach ($fallbackResponses as $idx => $res) {
+                if (($res['status'] ?? 0) !== 200 || !is_array($res['data'])) {
+                    continue;
+                }
+                $coord = $coordsList[$idx] ?? [];
+                $label = trim((string) ($coord['city'] ?? $coord['name'] ?? 'عمومی')) ?: 'عمومی';
+                $extracted = $this->extractFallbackProducts($res['data'], $limitPerCoord, $label);
+                if (!empty($extracted)) {
+                    $appendOffers($extracted);
+                }
+            }
+        }
+
+        return $offers;
+    }
+
+    /**
+     * Fetch all live shop offers across all active clusters for a specific Snapp product ID.
+     *
+     * @param string $productId
+     * @param string $productTitle
+     * @return array<int, array<string, mixed>>
+     */
+    public function fetchProductAcrossAllShops(string $productId, string $productTitle): array
+    {
+        $productId = trim($productId);
+        $cleanTitle = trim($productTitle);
+        if ($productId === '' || $cleanTitle === '') {
+            return [];
+        }
+
+        $filterExact = static function (array $offers) use ($productId): array {
+            return array_values(array_filter($offers, static fn(array $o): bool => (string) ($o['id'] ?? '') === $productId));
+        };
+
+        $offers = $filterExact($this->searchOffers($cleanTitle, null, null, 200));
+
+        // If full title returned no/few offers, retry with the first 3 meaningful words (handles long variant suffixes)
+        if (count($offers) <= 1) {
+            $words = preg_split('/\s+/u', $cleanTitle) ?: [];
+            $words = array_values(array_filter($words, static fn(string $w): bool => mb_strlen($w) >= 2));
+            if (count($words) > 3) {
+                $shortQuery = implode(' ', array_slice($words, 0, 3));
+                $extraOffers = $filterExact($this->searchOffers($shortQuery, null, null, 200));
+                if (!empty($extraOffers)) {
+                    $merged = [];
+                    foreach (array_merge($offers, $extraOffers) as $of) {
+                        $merged[$of['shop_key'] ?? uniqid('', true)] = $of;
+                    }
+                    $offers = array_values($merged);
+                }
+            }
+        }
+
+        return $offers;
+    }
+
+    /**
+     * Search in explicit geographic coordinates with label metadata
+     *
+     * @param string $term
+     * @param float $lat
+     * @param float $lng
+     * @param string $locationLabel
+     * @param int $limit
+     * @return array<int, array<string, mixed>>
+     */
+    public function searchAtCoords(string $term, float $lat, float $lng, string $locationLabel = 'عمومی', int $limit = 150): array
+    {
+        $res = $this->queryPrimaryEndpoint($term, $lat, $lng, $limit, $locationLabel);
+        if (empty($res)) {
+            $res = $this->queryFallbackEndpoint($term, $lat, $lng, $limit, $locationLabel);
+        }
+        return $res;
     }
 
     /**
@@ -133,40 +297,37 @@ class SnappExpressAPIClient extends BaseApiClient
      * @param int $limit
      * @return array<int, array<string, mixed>>
      */
-    public function searchCity(string $term, string $cityKey = 'Tehran', int $limit = 40): array
+    public function searchCity(string $term, string $cityKey = 'Tehran', int $limit = 150): array
     {
         $city = self::CITIES[$cityKey] ?? self::CITIES['Tehran'];
-        $res = $this->queryPrimaryEndpoint($term, $city['lat'], $city['lng'], $limit);
-        if (empty($res)) {
-            $res = $this->queryFallbackEndpoint($term, $city['lat'], $city['lng'], $limit);
-        }
-        foreach ($res as &$item) {
-            $item['city'] = $city['name'];
-        }
-        return $res;
+        return $this->searchAtCoords($term, (float) $city['lat'], (float) $city['lng'], (string) $city['name'], $limit);
     }
 
     /**
-     * Search across multiple cities and aggregate unique products
+     * Search across multiple cities and return all per-shop offers (preserving vendor prices per product).
      *
      * @param string $term
      * @param array<string> $cityKeys
      * @param int $limitPerCity
      * @return array<int, array<string, mixed>>
      */
-    public function searchMultiCities(string $term, array $cityKeys = [], int $limitPerCity = 35): array
+    public function searchMultiCities(string $term, array $cityKeys = [], int $limitPerCity = 150): array
     {
         $keys = !empty($cityKeys) ? $cityKeys : array_keys(self::CITIES);
         $aggregated = [];
-        $seenIds = [];
+        $seenOfferKeys = [];
 
         foreach ($keys as $k) {
-            if (!isset(self::CITIES[$k])) continue;
+            if (!isset(self::CITIES[$k])) {
+                continue;
+            }
             $items = $this->searchCity($term, $k, $limitPerCity);
             foreach ($items as $it) {
                 $id = (string) ($it['id'] ?? '');
-                if ($id !== '' && !isset($seenIds[$id])) {
-                    $seenIds[$id] = true;
+                $shopKey = (string) ($it['shop_key'] ?? ($it['vendor_name'] ?? ''));
+                $dedupeKey = $id . '|' . $shopKey;
+                if ($id !== '' && !isset($seenOfferKeys[$dedupeKey])) {
+                    $seenOfferKeys[$dedupeKey] = true;
                     $aggregated[] = $it;
                 }
             }
@@ -178,12 +339,12 @@ class SnappExpressAPIClient extends BaseApiClient
     /**
      * Query /mobile/v3/search endpoint
      */
-    private function queryPrimaryEndpoint(string $term, float $lat, float $lng, int $limit): array
+    private function queryPrimaryEndpoint(string $term, float $lat, float $lng, int $limit, string $cityLabel = 'عمومی'): array
     {
         $params = [
             'query' => $term,
             'page'  => 0,
-            'size'  => min($limit, 50),
+            'size'  => min(max($limit, 30), 50),
             'lat'   => $lat,
             'long'  => $lng,
         ];
@@ -192,7 +353,7 @@ class SnappExpressAPIClient extends BaseApiClient
         $res = $this->get('/mobile/v3/search', $params, $headers);
 
         if ($res['status'] === 200 && is_array($res['data'])) {
-            return $this->extractPrimaryProducts($res['data'], $limit);
+            return $this->extractPrimaryProducts($res['data'], $limit, $cityLabel);
         }
 
         return [];
@@ -201,12 +362,12 @@ class SnappExpressAPIClient extends BaseApiClient
     /**
      * Query /mobile/v3/product-vendors/search endpoint
      */
-    private function queryFallbackEndpoint(string $term, float $lat, float $lng, int $limit): array
+    private function queryFallbackEndpoint(string $term, float $lat, float $lng, int $limit, string $cityLabel = 'عمومی'): array
     {
         $params = [
             'query'      => $term,
             'page'       => 0,
-            'size'       => min($limit, 50),
+            'size'       => min(max($limit, 30), 50),
             'new_search' => 1,
             'superType'  => 4,
             'lat'        => $lat,
@@ -217,7 +378,7 @@ class SnappExpressAPIClient extends BaseApiClient
         $res = $this->get('/mobile/v3/product-vendors/search', $params, $headers);
 
         if ($res['status'] === 200 && is_array($res['data'])) {
-            return $this->extractFallbackProducts($res['data'], $limit);
+            return $this->extractFallbackProducts($res['data'], $limit, $cityLabel);
         }
 
         return [];
@@ -226,23 +387,35 @@ class SnappExpressAPIClient extends BaseApiClient
     /**
      * Extract products from primary response: data.vendor_product_variations.items[].products[]
      */
-    private function extractPrimaryProducts(array $data, int $limit): array
+    private function extractPrimaryProducts(array $data, int $limit, string $cityLabel = 'عمومی'): array
     {
         $normalized = [];
         $items = $data['data']['vendor_product_variations']['items'] ?? [];
 
         if (is_array($items)) {
             foreach ($items as $item) {
+                if (!is_array($item)) {
+                    continue;
+                }
                 if (isset($item['products']) && is_array($item['products'])) {
+                    $vendorMeta = [
+                        'id'    => $item['id'] ?? $item['vendor_id'] ?? '',
+                        'code'  => $item['code'] ?? $item['vendor_code'] ?? '',
+                        'title' => $item['title'] ?? $item['vendor_title'] ?? $item['vendor_name'] ?? '',
+                        'city'  => $cityLabel,
+                    ];
                     foreach ($item['products'] as $prod) {
-                        $normalized[] = ProductNormalizer::normalizeSnapp($prod);
-                        if (count($normalized) >= $limit) {
+                        if (!is_array($prod)) {
+                            continue;
+                        }
+                        $normalized[] = ProductNormalizer::normalizeSnapp($prod, $vendorMeta);
+                        if ($limit > 0 && count($normalized) >= $limit) {
                             break 2;
                         }
                     }
                 } elseif (isset($item['id']) || isset($item['title'])) {
-                    $normalized[] = ProductNormalizer::normalizeSnapp($item);
-                    if (count($normalized) >= $limit) {
+                    $normalized[] = ProductNormalizer::normalizeSnapp($item, ['city' => $cityLabel]);
+                    if ($limit > 0 && count($normalized) >= $limit) {
                         break;
                     }
                 }
@@ -252,8 +425,11 @@ class SnappExpressAPIClient extends BaseApiClient
         // Direct data.products fallback
         if (empty($normalized) && isset($data['data']['products']) && is_array($data['data']['products'])) {
             foreach ($data['data']['products'] as $prod) {
-                $normalized[] = ProductNormalizer::normalizeSnapp($prod);
-                if (count($normalized) >= $limit) {
+                if (!is_array($prod)) {
+                    continue;
+                }
+                $normalized[] = ProductNormalizer::normalizeSnapp($prod, ['city' => $cityLabel]);
+                if ($limit > 0 && count($normalized) >= $limit) {
                     break;
                 }
             }
@@ -265,15 +441,18 @@ class SnappExpressAPIClient extends BaseApiClient
     /**
      * Extract products from fallback response: data.products or data.productList or data.items
      */
-    private function extractFallbackProducts(array $data, int $limit): array
+    private function extractFallbackProducts(array $data, int $limit, string $cityLabel = 'عمومی'): array
     {
         $normalized = [];
         $rawList = $data['data']['products'] ?? $data['data']['productList'] ?? $data['data']['items'] ?? [];
 
         if (is_array($rawList)) {
             foreach ($rawList as $prod) {
-                $normalized[] = ProductNormalizer::normalizeSnapp($prod);
-                if (count($normalized) >= $limit) {
+                if (!is_array($prod)) {
+                    continue;
+                }
+                $normalized[] = ProductNormalizer::normalizeSnapp($prod, ['city' => $cityLabel]);
+                if ($limit > 0 && count($normalized) >= $limit) {
                     break;
                 }
             }
