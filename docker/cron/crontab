@@ -1,0 +1,6 @@
+# Competitor Price Intelligence - Automated Periodic Sync
+# Quick sync runs every 6 hours
+0 */6 * * * www-data /usr/local/bin/php /var/www/html/scripts/cron_sync.php --quick >> /var/www/html/logs/cron_sync.log 2>&1
+# Full synchronization runs daily at 02:00 AM
+0 2 * * * www-data /usr/local/bin/php /var/www/html/scripts/cron_sync.php --target=all >> /var/www/html/logs/cron_sync.log 2>&1
+

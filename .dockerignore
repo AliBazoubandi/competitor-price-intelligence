@@ -1,0 +1,11 @@
+.git
+.gitignore
+.dockerignore
+*.bat
+*.ps1
+*.vbs
+tests/
+logs/*.log
+logs/*.lock
+scratch/
+.env

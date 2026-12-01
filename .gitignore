@@ -7,6 +7,9 @@
 # Logs & Temporary Cache
 *.log
 /data/*.log
+/data/sync_schedule.json
+/data/discovery_cities_cache.json
+/data/snapp_anon_token.json
 /logs/
 *.lock
 

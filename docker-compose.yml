@@ -1,0 +1,86 @@
+services:
+  # =======================================================
+  # Web Application & API Service (PHP 8.2 + Apache + Cron)
+  # =======================================================
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: price_app
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8000}:80"
+    environment:
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_USER: root
+      DB_PASS: ${DB_PASS:-root}
+      DB_NAME: ${DB_NAME:-ghimatha}
+      DB_TIMEOUT: 5
+      ERP_DB_HOST: ${ERP_DB_HOST:?ERP_DB_HOST must be set in .env}
+      ERP_DB_PORT: ${ERP_DB_PORT:-}
+      ERP_DB_USER: ${ERP_DB_USER:?ERP_DB_USER must be set in .env}
+      ERP_DB_PASS: ${ERP_DB_PASS:?ERP_DB_PASS must be set in .env}
+      ERP_DB_NAME: ${ERP_DB_NAME:?ERP_DB_NAME must be set in .env}
+      ENABLE_CRON: ${ENABLE_CRON:-true}
+      APP_ENV: ${APP_ENV:-development}
+      APP_DEBUG: ${APP_DEBUG:-true}
+    volumes:
+      - ./:/var/www/html
+      - app_logs:/var/www/html/logs
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - price_net
+
+  # =======================================================
+  # MariaDB Database Service
+  # =======================================================
+  db:
+    image: mariadb:11.4
+    container_name: price_db
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASS:-root}
+      MYSQL_DATABASE: ${DB_NAME:-ghimatha}
+    volumes:
+      - db_data:/var/lib/mysql
+    ports:
+      - "${DB_PORT:-3306}:3306"
+    healthcheck:
+      test: ["CMD-SHELL", "mariadb-admin ping -h localhost -u root -p$${MYSQL_ROOT_PASSWORD} || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - price_net
+
+  # =======================================================
+  # phpMyAdmin (Web-based Database Management Interface)
+  # =======================================================
+  pma:
+    image: phpmyadmin/phpmyadmin:latest
+    container_name: price_pma
+    restart: unless-stopped
+    ports:
+      - "${PMA_PORT:-8080}:80"
+    environment:
+      PMA_HOST: db
+      PMA_PORT: 3306
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - price_net
+
+networks:
+  price_net:
+    driver: bridge
+
+volumes:
+  db_data:
+    driver: local
+  app_logs:
+    driver: local

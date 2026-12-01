@@ -10,9 +10,10 @@ class EnvLoader
      * Load environment variables from a .env file
      *
      * @param string $filePath Absolute or relative path to .env file
+     * @param bool $override Whether to overwrite variables that already exist in environment (default: false)
      * @return bool True if loaded successfully, false otherwise
      */
-    public static function load(string $filePath): bool
+    public static function load(string $filePath, bool $override = false): bool
     {
         if (!file_exists($filePath) || !is_readable($filePath)) {
             return false;
@@ -23,7 +24,10 @@ class EnvLoader
             return false;
         }
 
-        foreach ($lines as $line) {
+        foreach ($lines as $index => $line) {
+            if ($index === 0) {
+                $line = preg_replace('/^\xEF\xBB\xBF/', '', $line) ?? $line;
+            }
             $line = trim($line);
 
             // Skip comment lines or empty lines
@@ -41,6 +45,11 @@ class EnvLoader
             $value = trim($value);
 
             if ($key === '') {
+                continue;
+            }
+
+            // If override is false and key already exists in environment, preserve system/docker value
+            if (!$override && (getenv($key) !== false || isset($_ENV[$key]) || isset($_SERVER[$key]))) {
                 continue;
             }
 
